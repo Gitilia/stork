@@ -1,12 +1,7 @@
 """Seed starter first names into a local or remote Stork instance.
 
 Usage:
-  # against local make run (cookies via invite):
-  STORK_URL=http://127.0.0.1:8094 STORK_INVITE=local-dev-invite \\
-    .venv/bin/python scripts/seed_names.py
-
-  # against prod after deploy:
-  STORK_URL=https://stork.levkin.ca STORK_INVITE="$(ssh root@10.0.10.45 grep STORK_INVITE_TOKEN /opt/stork/.env | cut -d= -f2-)" \\
+  STORK_URL=http://10.0.10.45:8094 STORK_INVITE=... \\
     .venv/bin/python scripts/seed_names.py
 """
 
@@ -31,9 +26,11 @@ def main() -> int:
         print("Set STORK_INVITE", file=sys.stderr)
         return 1
     names = json.loads(SEED.read_text())["names"]
-    with httpx.Client(base_url=base, timeout=30.0) as client:
-        session = client.post("/api/session", json={"invite": invite, "display_name": display})
-        session.raise_for_status()
+    headers = {
+        "X-Stork-Invite": invite,
+        "X-Stork-Display-Name": display,
+    }
+    with httpx.Client(base_url=base, timeout=30.0, headers=headers) as client:
         for item in names:
             res = client.post("/api/names", json=item)
             if res.status_code == 400 and "already exists" in res.text:
