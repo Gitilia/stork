@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 from pathlib import Path
@@ -67,12 +68,18 @@ def _session(
     stork_voter: str | None = Cookie(default=None),
     stork_name: str | None = Cookie(default=None),
     x_stork_invite: str | None = Header(default=None),
+    x_stork_display_name: str | None = Header(default=None),
+    x_stork_voter: str | None = Header(default=None),
 ) -> dict[str, str]:
     invite = x_stork_invite or stork_invite
     if not _invite_ok(invite):
         raise HTTPException(401, "Invite required")
-    voter = (stork_voter or "").strip()
-    name = (stork_name or "").strip()
+    voter = (x_stork_voter or stork_voter or "").strip()
+    name = (x_stork_display_name or stork_name or "").strip()
+    if name and not voter:
+        # API/script clients without cookies (e.g. seed over HTTP while Secure cookies are on).
+        digest = hashlib.sha256(name.lower().encode()).hexdigest()[:24]
+        voter = f"hdr-{digest}"
     if not voter or not name:
         raise HTTPException(401, "Session required — open the invite link and enter your name")
     return {"voter_key": voter, "display_name": name}
