@@ -1,0 +1,18 @@
+# Stork — family baby-name board (local / generic bind).
+# Production bind + Caddy live in ansible deploy/stork/.
+
+services:
+  stork:
+    build: .
+    image: homelab-stork:latest
+    container_name: stork
+    restart: unless-stopped
+    ports:
+      - "8094:8094"
+    volumes:
+      - ./data:/data
+    env_file:
+      - .env
+    environment:
+      STORK_DATA: /data
+      STORK_COOKIE_SECURE: "${STORK_COOKIE_SECURE:-false}"
