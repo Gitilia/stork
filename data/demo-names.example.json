@@ -1,0 +1,49 @@
+{
+  "names": [
+    {
+      "kind": "c1",
+      "spelling": "Mira",
+      "locales": {
+        "en": {"pronunciation": "Meer-ah", "origin": "Slavic / Sanskrit", "meaning": "Peace; also ocean / wonder."},
+        "ru": {"pronunciation": "Мира", "origin": "славянское", "meaning": "Мир; также чудо."},
+        "he": {"pronunciation": "מירה", "origin": "עברית / סלאבית", "meaning": "שלום; גם פלא."}
+      }
+    },
+    {
+      "kind": "c1",
+      "spelling": "Noa",
+      "locales": {
+        "en": {"pronunciation": "No-ah", "origin": "Hebrew", "meaning": "Motion / movement. Unisex in Hebrew."},
+        "ru": {"pronunciation": "Ноа", "origin": "иврит", "meaning": "Движение."},
+        "he": {"pronunciation": "נעה", "origin": "תנ״ך", "meaning": "תנועה. גם נועה."}
+      }
+    },
+    {
+      "kind": "c1",
+      "spelling": "Lior",
+      "locales": {
+        "en": {"pronunciation": "Lee-or", "origin": "Hebrew", "meaning": "My light."},
+        "ru": {"pronunciation": "Лиор", "origin": "иврит", "meaning": "Мой свет."},
+        "he": {"pronunciation": "ליאור", "origin": "עברית מודרנית", "meaning": "האור שלי."}
+      }
+    },
+    {
+      "kind": "c1",
+      "spelling": "Elena",
+      "locales": {
+        "en": {"pronunciation": "Eh-lay-nah", "origin": "Greek", "meaning": "Torch / light. Related: Helen, Yelena."},
+        "ru": {"pronunciation": "Елена", "origin": "греческое", "meaning": "Факел, свет. Елена / Helen."},
+        "he": {"pronunciation": "אלנה", "origin": "יוונית", "meaning": "אור / לפיד."}
+      }
+    },
+    {
+      "kind": "c1",
+      "spelling": "Ezra",
+      "locales": {
+        "en": {"pronunciation": "Ez-rah", "origin": "Hebrew", "meaning": "Help / helper."},
+        "ru": {"pronunciation": "Эзра", "origin": "иврит", "meaning": "Помощь."},
+        "he": {"pronunciation": "עזרא", "origin": "תנ״ך", "meaning": "עזרה."}
+      }
+    }
+  ]
+}

@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "data" / "seed-names.example.json"
+DEFAULT_SEED = ROOT / "data" / "seed-names.example.json"
 
 
 def main() -> int:
@@ -26,10 +26,14 @@ def main() -> int:
     board_id = os.environ.get("STORK_BOARD_ID", "").strip()
     invite = os.environ.get("STORK_INVITE", "").strip()
     display = os.environ.get("STORK_DISPLAY_NAME", "Ilia").strip() or "Ilia"
+    seed_path = Path(os.environ.get("STORK_SEED_FILE", str(DEFAULT_SEED))).expanduser()
     if not board_id and not invite:
         print("Set STORK_BOARD_ID or STORK_INVITE", file=sys.stderr)
         return 1
-    names = json.loads(SEED.read_text())["names"]
+    if not seed_path.is_file():
+        print(f"Seed file not found: {seed_path}", file=sys.stderr)
+        return 1
+    names = json.loads(seed_path.read_text())["names"]
     with httpx.Client(base_url=base, timeout=30.0) as client:
         if not board_id:
             resolved = client.get("/api/resolve", params={"invite": invite})

@@ -1,13 +1,12 @@
 # Stork
 
-Private family baby-name boards: suggest names, vote, keep origin / meaning /
+Shareable baby-name boards: suggest names, vote, keep origin / meaning /
 pronunciation in English, Russian, and Hebrew, and optionally record how a
 name sounds.
 
 Each board has a unique share link (`/b/<uid>`). Start a board with no password,
-add names, share the link. Homelab deploy lives in the ansible repo
-(`make deploy-stork`). This repo is the app only — no LAN IPs or production
-secrets here.
+add names, share the link. Live demo:
+[stork.levkin.ca demo board](https://stork.levkin.ca/b/b_gS0LlZHm-lk).
 
 ## Quick start (local)
 
@@ -18,8 +17,8 @@ make test
 make run
 ```
 
-Open http://127.0.0.1:8094 → **Start new board** → share `/b/…` with family.
-They open the link and enter a display name.
+Open http://127.0.0.1:8094 → **Start new board** → share `/b/…`.
+Visitors open the link and enter a display name.
 
 ## Features
 
@@ -48,8 +47,10 @@ They open the link and enter a display name.
 ## Scripts
 
 ```bash
-# Seed Shai/Roze/Odet/Rivka onto a board
-make seed STORK_BOARD_ID=b_…   # or STORK_INVITE=… for legacy
+# Seed starter names onto a board
+make seed STORK_BOARD_ID=b_…
+# Demo set (Mira / Noa / Lior / Elena / Ezra):
+STORK_SEED_FILE=data/demo-names.example.json make seed STORK_BOARD_ID=b_…
 
 # Create an empty board and print share URL
 .venv/bin/python scripts/create_board.py
@@ -58,14 +59,14 @@ make seed STORK_BOARD_ID=b_…   # or STORK_INVITE=… for legacy
 ## Secrets
 
 - Local: gitignored `.env`
-- Prod: host `/opt/stork/.env` from deploy (never git)
+- Deploy host: `.env` next to compose (never commit)
 
 ## CI gates
 
 Gitea Actions (`.gitea/workflows/ci.yml`): **ruff** and **pytest** are hard gates
 (no `|| true`). Gitleaks on PRs. Bandit is advisory.
 
-## Production shape
+## Production
 
-Docker on automationlab; public HTTPS via Caddy (`stork.levkin.ca`). See ansible
-`docs/guides/stork-deploy.md`.
+Public HTTPS at [stork.levkin.ca](https://stork.levkin.ca). Homelab deploy lives in a
+separate ansible repo (`make deploy-stork`).
