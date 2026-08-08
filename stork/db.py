@@ -822,7 +822,11 @@ class Store:
             ).fetchone()
             if not rec:
                 return None
-            path = self.audio_dir / rec["path"]
+            path = (self.audio_dir / rec["path"]).resolve()
+            try:
+                path.relative_to(self.audio_dir.resolve())
+            except ValueError:
+                return None
             if not path.is_file():
                 return None
             return path, rec["content_type"]

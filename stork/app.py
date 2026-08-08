@@ -1,25 +1,31 @@
-"""Stork HTTP API + invite-gated multi-board family UI."""
+"""Stork HTTP API + shareable multi-board family UI."""
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 from pathlib import Path
 from typing import Any
 
-from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
+from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from stork.audio import ext_for_content_type, sniff_audio
 from stork.db import LANGS, MAX_COLUMNS, Store
+from stork.rate_limit import limiter
 
 DATA_DIR = Path(os.environ.get("STORK_DATA", "./data"))
 INVITE_TOKEN = os.environ.get("STORK_INVITE_TOKEN", "").strip()
 ADMIN_TOKEN = os.environ.get("STORK_ADMIN_TOKEN", "").strip()
 COOKIE_SECURE = os.environ.get("STORK_COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
 PUBLIC_BASE = os.environ.get("STORK_PUBLIC_URL", "https://stork.levkin.ca").rstrip("/")
+READONLY_BOARD_IDS = {
+    x.strip()
+    for x in os.environ.get("STORK_READONLY_BOARD_IDS", "").split(",")
+    if x.strip()
+}
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 ALLOWED_AUDIO = {
@@ -96,6 +102,43 @@ def _admin(
         raise HTTPException(403, "Admin token required")
 
 
+def _client_ip(request: Request) -> str:
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _rate_limit(request: Request, action: str) -> None:
+    allowed, retry_after = limiter.check(action, _client_ip(request))
+    if not allowed:
+        raise HTTPException(
+            429,
+            "Too many requests — try again later",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _is_readonly(board_id: str) -> bool:
+    return board_id in READONLY_BOARD_IDS
+
+
+def _assert_writable(board_id: str) -> None:
+    if _is_readonly(board_id):
+        raise HTTPException(403, "This board is read-only")
+
+
+def _board_public(board: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": board["id"],
+        "title": board["title"],
+        "url": _board_url(board["id"]),
+        "readonly": _is_readonly(board["id"]),
+    }
+
+
 def _resolve_board(
     board_id: str | None = None,
     invite: str | None = None,
@@ -129,9 +172,6 @@ def _session(
     )
     voter = (x_stork_voter or stork_voter or "").strip()
     name = (x_stork_display_name or stork_name or "").strip()
-    if name and not voter:
-        digest = hashlib.sha256(name.lower().encode()).hexdigest()[:24]
-        voter = f"hdr-{digest}"
     if not voter or not name:
         raise HTTPException(401, "Session required — enter your name on this board")
     return {
@@ -171,14 +211,11 @@ def meta() -> dict[str, Any]:
 
 
 @app.post("/api/boards")
-def create_board_public(body: BoardCreatePublic) -> dict[str, Any]:
+def create_board_public(body: BoardCreatePublic, request: Request) -> dict[str, Any]:
     """Start a new board — no password. Share the returned URL with family."""
+    _rate_limit(request, "create_board")
     board = store.create_board(body.title.strip() or "Name board")
-    return {
-        "id": board["id"],
-        "title": board["title"],
-        "url": _board_url(board["id"]),
-    }
+    return _board_public(board)
 
 
 @app.get("/api/boards/{board_id}")
@@ -186,7 +223,7 @@ def get_board_public(board_id: str) -> dict[str, Any]:
     board = store.find_board(board_id)
     if not board:
         raise HTTPException(404, "Board not found")
-    return {"id": board["id"], "title": board["title"], "url": _board_url(board["id"])}
+    return _board_public(board)
 
 
 @app.get("/api/resolve")
@@ -195,11 +232,12 @@ def resolve_invite(invite: str = "") -> dict[str, Any]:
     board = store.find_board_by_invite(invite)
     if not board:
         raise HTTPException(404, "Board not found")
-    return {"id": board["id"], "title": board["title"], "url": _board_url(board["id"])}
+    return _board_public(board)
 
 
 @app.post("/api/session")
-def create_session(body: SessionIn, response: Response) -> dict[str, Any]:
+def create_session(body: SessionIn, response: Response, request: Request) -> dict[str, Any]:
+    _rate_limit(request, "session")
     board = _resolve_board(board_id=body.board_id, invite=body.invite)
     voter = secrets.token_urlsafe(16)
     display = body.display_name.strip()
@@ -211,7 +249,7 @@ def create_session(body: SessionIn, response: Response) -> dict[str, Any]:
     return {
         "ok": True,
         "display_name": display,
-        "board": {"id": board["id"], "title": board["title"], "url": _board_url(board["id"])},
+        "board": _board_public(board),
     }
 
 
@@ -236,12 +274,17 @@ def get_session(
     return {
         "authenticated": authed,
         "display_name": stork_name or "",
-        "board": (
-            {"id": board["id"], "title": board["title"], "url": _board_url(board["id"])}
-            if board
-            else None
-        ),
+        "board": (_board_public(board) if board else None),
     }
+
+
+@app.delete("/api/session")
+def clear_session(response: Response) -> dict[str, Any]:
+    response.delete_cookie("stork_board", path="/")
+    response.delete_cookie("stork_voter", path="/")
+    response.delete_cookie("stork_name", path="/")
+    response.delete_cookie("stork_invite", path="/")
+    return {"ok": True}
 
 
 @app.get("/api/columns")
@@ -251,6 +294,7 @@ def list_columns(session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
 
 @app.post("/api/columns")
 def add_column(session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     try:
         return store.add_column(session["board_id"], "")
     except ValueError as exc:
@@ -263,6 +307,7 @@ def rename_column(
     body: ColumnPatch,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     updated = store.rename_column(session["board_id"], column_id, body.label)
     if not updated:
         raise HTTPException(404, "Column not found")
@@ -274,6 +319,7 @@ def delete_column(
     column_id: str,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     try:
         if not store.delete_column(session["board_id"], column_id):
             raise HTTPException(404, "Column not found")
@@ -296,6 +342,7 @@ def list_names(kind: str = "c1", session: dict[str, str] = Depends(_session)) ->
 
 @app.post("/api/names")
 def add_name(body: NameIn, session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     locales = {k: v.model_dump() for k, v in body.locales.items()}
     try:
         return store.add_name(
@@ -315,6 +362,7 @@ def patch_name(
     body: LocalesPatch,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     locales = {k: v.model_dump() for k, v in body.locales.items()}
     updated = store.update_locales(name_id, locales, board_id=session["board_id"])
     if not updated:
@@ -328,6 +376,7 @@ def vote_name(
     body: VoteIn,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     try:
         updated = store.vote(
             name_id=name_id,
@@ -347,30 +396,29 @@ def vote_name(
 async def upload_recording(
     name_id: int,
     lang: str,
+    request: Request,
     session: dict[str, str] = Depends(_session),
     file: UploadFile = File(...),
 ) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
+    _rate_limit(request, "upload")
     if lang not in LANGS:
         raise HTTPException(400, "lang must be en, ru, or he")
     raw = await file.read()
-    content_type = (file.content_type or "audio/webm").split(";")[0].strip().lower()
-    if content_type not in ALLOWED_AUDIO:
-        raise HTTPException(400, f"unsupported audio type: {content_type}")
-    ext = "webm"
-    if "ogg" in content_type:
-        ext = "ogg"
-    elif "mp4" in content_type or "m4a" in content_type or "aac" in content_type:
-        ext = "m4a"
-    elif "mpeg" in content_type or content_type == "audio/mp3":
-        ext = "mp3"
-    elif "wav" in content_type:
-        ext = "wav"
+    sniffed = sniff_audio(raw)
+    if not sniffed:
+        raise HTTPException(400, "unrecognized audio format")
+    claimed = (file.content_type or sniffed).split(";")[0].strip().lower()
+    if claimed not in ALLOWED_AUDIO and claimed != sniffed:
+        raise HTTPException(400, f"unsupported audio type: {claimed}")
+    content_type = sniffed
+    ext = ext_for_content_type(content_type)
     try:
         updated = store.save_recording(
             name_id=name_id,
             lang=lang,
             data=raw,
-            content_type=content_type if content_type != "video/webm" else "audio/webm",
+            content_type=content_type,
             recorded_by=session["display_name"],
             ext=ext,
             board_id=session["board_id"],
@@ -403,6 +451,7 @@ def delete_recording(
     lang: str,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
     try:
         updated = store.delete_recording(name_id, lang, board_id=session["board_id"])
     except ValueError as exc:
@@ -425,10 +474,8 @@ def admin_list_boards(_: None = Depends(_admin)) -> dict[str, Any]:
     for b in store.list_boards(include_invite=True):
         items.append(
             {
-                "id": b["id"],
-                "title": b["title"],
+                **_board_public(b),
                 "created_at": b["created_at"],
-                "url": _board_url(b["id"]),
             }
         )
     return {"items": items}
@@ -440,12 +487,7 @@ def admin_create_board(body: BoardCreate, _: None = Depends(_admin)) -> dict[str
         board = store.create_board(body.title, body.invite)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {
-        "id": board["id"],
-        "title": board["title"],
-        "created_at": board["created_at"],
-        "url": _board_url(board["id"]),
-    }
+    return {**_board_public(board), "created_at": board["created_at"]}
 
 
 @app.patch("/api/admin/boards/{board_id}")
@@ -460,12 +502,7 @@ def admin_rename_board(
         raise HTTPException(400, str(exc)) from exc
     if not updated:
         raise HTTPException(404, "Board not found")
-    return {
-        "id": updated["id"],
-        "title": updated["title"],
-        "created_at": updated["created_at"],
-        "url": _board_url(updated["id"]),
-    }
+    return {**_board_public(updated), "created_at": updated["created_at"]}
 
 
 @app.delete("/api/admin/boards/{board_id}")
@@ -498,11 +535,8 @@ def board_page(board_id: str) -> FileResponse:
 
 
 @app.get("/v1")
-def v1() -> FileResponse:
-    index = STATIC / "index.html"
-    if not index.is_file():
-        raise HTTPException(404, "Classic UI missing")
-    return FileResponse(index)
+def v1() -> RedirectResponse:
+    return RedirectResponse(url="/", status_code=302)
 
 
 @app.get("/v2")
