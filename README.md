@@ -5,7 +5,9 @@ pronunciation in English, Russian, and Hebrew, and optionally record how a
 name sounds.
 
 Each board has a unique share link (`/b/<uid>`). Start a board with no password,
-add names, share the link. Live demo:
+add names, share the link. Anyone with the link can edit.
+
+Live read-only demo:
 [stork.levkin.ca demo board](https://stork.levkin.ca/b/b_gS0LlZHm-lk).
 
 ## Quick start (local)
@@ -25,29 +27,31 @@ Visitors open the link and enter a display name.
 - Renamable columns (First is fixed; `+` adds up to 4; ✕ removes extras)
 - Votes / ranking per board
 - Locale notes (en / ru / he) + voice recordings (re-record overwrites)
-- Paper UI at `/` (classic layout at `/v1`)
+- Paper UI at `/`
+- Optional read-only boards via `STORK_READONLY_BOARD_IDS`
 
 ## API sketch
 
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/api/health` | Liveness |
-| POST | `/api/boards` | Start board `{title}` → `{id, url}` |
-| GET | `/api/boards/{id}` | Public board title + url |
+| POST | `/api/boards` | Start board `{title}` → `{id, url, readonly}` (rate-limited) |
+| GET | `/api/boards/{id}` | Public board title + url + readonly |
 | GET | `/api/resolve?invite=` | Legacy invite → board url |
-| POST | `/api/session` | `{board_id, display_name}` → cookies |
+| POST | `/api/session` | `{board_id, display_name}` → cookies (rate-limited) |
+| DELETE | `/api/session` | Clear cookies |
 | GET | `/api/columns` | Columns for session board |
-| POST/PATCH/DELETE | `/api/columns…` | Add / rename / remove (not first) |
+| POST/PATCH/DELETE | `/api/columns…` | Add / rename / remove (not first; blocked if readonly) |
 | GET/POST | `/api/names` | List / add |
 | PATCH | `/api/names/{id}` | Locale notes |
 | POST | `/api/names/{id}/vote` | `{value: 1\|-1\|0}` |
-| POST/GET/DELETE | `/api/names/{id}/recording/{lang}` | Voice |
+| POST/GET/DELETE | `/api/names/{id}/recording/{lang}` | Voice (upload sniffed) |
 | DELETE | `/api/names/{id}` | Admin header `X-Stork-Admin` |
 
 ## Scripts
 
 ```bash
-# Seed starter names onto a board
+# Seed starter names onto a board (uses session cookies)
 make seed STORK_BOARD_ID=b_…
 # Demo set (Mira / Noa / Lior / Elena / Ezra):
 STORK_SEED_FILE=data/demo-names.example.json make seed STORK_BOARD_ID=b_…

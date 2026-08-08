@@ -39,13 +39,15 @@ def main() -> int:
             resolved = client.get("/api/resolve", params={"invite": invite})
             resolved.raise_for_status()
             board_id = resolved.json()["id"]
-        headers = {
-            "X-Stork-Board": board_id,
-            "X-Stork-Display-Name": display,
-        }
+        session = client.post(
+            "/api/session",
+            json={"board_id": board_id, "display_name": display},
+        )
+        session.raise_for_status()
+
         existing: dict[tuple[str, str], int] = {}
         for kind in {n.get("kind", "c1") for n in names} | {"c1"}:
-            listed = client.get("/api/names", params={"kind": kind}, headers=headers)
+            listed = client.get("/api/names", params={"kind": kind})
             if listed.status_code != 200:
                 continue
             for row in listed.json().get("items") or []:
@@ -60,13 +62,12 @@ def main() -> int:
                 name_id = existing[key]
                 res = client.patch(
                     f"/api/names/{name_id}",
-                    headers=headers,
                     json={"locales": locales},
                 )
                 res.raise_for_status()
                 print(f"updated locales {kind}: {spelling}")
                 continue
-            res = client.post("/api/names", headers=headers, json=item)
+            res = client.post("/api/names", json=item)
             res.raise_for_status()
             print(f"added {kind}: {spelling}")
     print(f"board: {base}/b/{board_id}")
