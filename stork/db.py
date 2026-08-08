@@ -381,26 +381,63 @@ class Store:
 
     def delete_board(self, board_id: str) -> bool:
         with self._lock:
-            count = self._conn.execute("SELECT COUNT(*) AS n FROM boards").fetchone()["n"]
-            if count <= 1:
-                raise ValueError("keep at least one board")
-            name_ids = [
-                r["id"]
-                for r in self._conn.execute(
-                    "SELECT id FROM names WHERE board_id = ?", (board_id,)
-                ).fetchall()
-            ]
-            for name_id in name_ids:
-                recs = self._conn.execute(
-                    "SELECT path FROM recordings WHERE name_id = ?", (name_id,)
-                ).fetchall()
-                for rec in recs:
-                    path = self.audio_dir / rec["path"]
-                    if path.is_file():
-                        path.unlink()
-            cur = self._conn.execute("DELETE FROM boards WHERE id = ?", (board_id,))
-            self._conn.commit()
-            return cur.rowcount > 0
+            return self._delete_board_unlocked(board_id)
+
+    def _delete_board_unlocked(self, board_id: str) -> bool:
+        count = self._conn.execute("SELECT COUNT(*) AS n FROM boards").fetchone()["n"]
+        if count <= 1:
+            raise ValueError("keep at least one board")
+        name_ids = [
+            r["id"]
+            for r in self._conn.execute(
+                "SELECT id FROM names WHERE board_id = ?", (board_id,)
+            ).fetchall()
+        ]
+        for name_id in name_ids:
+            recs = self._conn.execute(
+                "SELECT path FROM recordings WHERE name_id = ?", (name_id,)
+            ).fetchall()
+            for rec in recs:
+                path = self.audio_dir / rec["path"]
+                if path.is_file():
+                    path.unlink()
+        cur = self._conn.execute("DELETE FROM boards WHERE id = ?", (board_id,))
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def gc_empty_boards(
+        self,
+        *,
+        older_than_seconds: float,
+        protect_ids: set[str] | None = None,
+    ) -> list[str]:
+        """Delete boards with no names older than the cutoff (except protected ids)."""
+        protect = set(protect_ids or ())
+        cutoff = time.time() - max(0.0, older_than_seconds)
+        deleted: list[str] = []
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT b.id FROM boards b
+                WHERE b.created_at < ?
+                  AND NOT EXISTS (SELECT 1 FROM names n WHERE n.board_id = b.id)
+                ORDER BY b.created_at ASC
+                """,
+                (cutoff,),
+            ).fetchall()
+            for row in rows:
+                board_id = row["id"]
+                if board_id in protect:
+                    continue
+                remaining = self._conn.execute("SELECT COUNT(*) AS n FROM boards").fetchone()["n"]
+                if remaining <= 1:
+                    break
+                try:
+                    if self._delete_board_unlocked(board_id):
+                        deleted.append(board_id)
+                except ValueError:
+                    break
+        return deleted
 
     def _column_ids(self, board_id: str) -> set[str]:
         rows = self._conn.execute(

@@ -45,8 +45,12 @@ Visitors open the link and enter a display name.
 | GET/POST | `/api/names` | List / add |
 | PATCH | `/api/names/{id}` | Locale notes |
 | POST | `/api/names/{id}/vote` | `{value: 1\|-1\|0}` |
-| POST/GET/DELETE | `/api/names/{id}/recording/{lang}` | Voice (upload sniffed) |
+| POST/GET/DELETE | `/api/names/{id}/recording/{lang}` | Voice (magic sniff; max ~5 MiB) |
 | DELETE | `/api/names/{id}` | Admin header `X-Stork-Admin` |
+
+Empty unused boards (no names) older than `STORK_ORPHAN_BOARD_HOURS` (default 48)
+are removed when someone creates a new board. Readonly + invite Family boards are
+kept.
 
 ## Scripts
 
