@@ -26,6 +26,22 @@ READONLY_BOARD_IDS = {
     for x in os.environ.get("STORK_READONLY_BOARD_IDS", "").split(",")
     if x.strip()
 }
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return default
+
+
+# Recording upload hard cap (bytes read into memory).
+MAX_UPLOAD_BYTES = _env_int("STORK_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+# Empty boards older than this are deleted opportunistically on create.
+ORPHAN_BOARD_HOURS = _env_int("STORK_ORPHAN_BOARD_HOURS", 48)
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 ALLOWED_AUDIO = {
@@ -210,10 +226,27 @@ def meta() -> dict[str, Any]:
     }
 
 
+def _protected_board_ids() -> set[str]:
+    protect = set(READONLY_BOARD_IDS)
+    if INVITE_TOKEN:
+        family = store.find_board_by_invite(INVITE_TOKEN)
+        if family:
+            protect.add(family["id"])
+    return protect
+
+
+def _gc_orphan_boards() -> None:
+    store.gc_empty_boards(
+        older_than_seconds=float(ORPHAN_BOARD_HOURS) * 3600.0,
+        protect_ids=_protected_board_ids(),
+    )
+
+
 @app.post("/api/boards")
 def create_board_public(body: BoardCreatePublic, request: Request) -> dict[str, Any]:
     """Start a new board — no password. Share the returned URL with family."""
     _rate_limit(request, "create_board")
+    _gc_orphan_boards()
     board = store.create_board(body.title.strip() or "Name board")
     return _board_public(board)
 
@@ -404,7 +437,9 @@ async def upload_recording(
     _rate_limit(request, "upload")
     if lang not in LANGS:
         raise HTTPException(400, "lang must be en, ru, or he")
-    raw = await file.read()
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"recording too large (max {MAX_UPLOAD_BYTES} bytes)")
     sniffed = sniff_audio(raw)
     if not sniffed:
         raise HTTPException(400, "unrecognized audio format")
