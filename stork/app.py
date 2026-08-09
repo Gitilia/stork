@@ -21,11 +21,7 @@ INVITE_TOKEN = os.environ.get("STORK_INVITE_TOKEN", "").strip()
 ADMIN_TOKEN = os.environ.get("STORK_ADMIN_TOKEN", "").strip()
 COOKIE_SECURE = os.environ.get("STORK_COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
 PUBLIC_BASE = os.environ.get("STORK_PUBLIC_URL", "https://stork.levkin.ca").rstrip("/")
-READONLY_BOARD_IDS = {
-    x.strip()
-    for x in os.environ.get("STORK_READONLY_BOARD_IDS", "").split(",")
-    if x.strip()
-}
+READONLY_BOARD_IDS = {x.strip() for x in os.environ.get("STORK_READONLY_BOARD_IDS", "").split(",") if x.strip()}
 
 
 def _env_int(name: str, default: int) -> int:
@@ -75,6 +71,7 @@ class LocaleIn(BaseModel):
 class NameIn(BaseModel):
     kind: str = Field(pattern=r"^c[1-4]$")
     spelling: str = Field(min_length=1, max_length=80)
+    significance: str = Field(default="", max_length=500)
     locales: dict[str, LocaleIn] = Field(default_factory=dict)
 
 
@@ -82,8 +79,9 @@ class ColumnPatch(BaseModel):
     label: str = Field(default="", max_length=40)
 
 
-class LocalesPatch(BaseModel):
-    locales: dict[str, LocaleIn]
+class NamePatch(BaseModel):
+    locales: dict[str, LocaleIn] = Field(default_factory=dict)
+    significance: str | None = Field(default=None, max_length=500)
 
 
 class VoteIn(BaseModel):
@@ -364,11 +362,7 @@ def delete_column(
 @app.get("/api/names")
 def list_names(kind: str = "c1", session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
     try:
-        return {
-            "items": store.list_names(
-                session["board_id"], kind, voter_key=session["voter_key"]
-            )
-        }
+        return {"items": store.list_names(session["board_id"], kind, voter_key=session["voter_key"])}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -384,6 +378,7 @@ def add_name(body: NameIn, session: dict[str, str] = Depends(_session)) -> dict[
             spelling=body.spelling,
             created_by=session["display_name"],
             locales=locales,
+            significance=body.significance,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -392,12 +387,19 @@ def add_name(body: NameIn, session: dict[str, str] = Depends(_session)) -> dict[
 @app.patch("/api/names/{name_id}")
 def patch_name(
     name_id: int,
-    body: LocalesPatch,
+    body: NamePatch,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
     _assert_writable(session["board_id"])
-    locales = {k: v.model_dump() for k, v in body.locales.items()}
-    updated = store.update_locales(name_id, locales, board_id=session["board_id"])
+    locales = {k: v.model_dump() for k, v in body.locales.items()} if body.locales else None
+    if body.significance is None and not locales:
+        raise HTTPException(400, "nothing to update")
+    updated = store.update_name(
+        name_id,
+        locales=locales,
+        significance=body.significance,
+        board_id=session["board_id"],
+    )
     if not updated:
         raise HTTPException(404, "Name not found")
     return updated

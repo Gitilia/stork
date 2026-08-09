@@ -284,14 +284,32 @@ def test_patch_locales(authed: TestClient) -> None:
     assert patched.json()["locales"]["en"]["pronunciation"] == ""
 
 
+def test_significance_on_add_and_patch(authed: TestClient) -> None:
+    created = authed.post(
+        "/api/names",
+        json={
+            "kind": "c1",
+            "spelling": "Levi",
+            "significance": "Grandfather’s Hebrew name",
+        },
+    ).json()
+    assert created["significance"] == "Grandfather’s Hebrew name"
+    patched = authed.patch(
+        f"/api/names/{created['id']}",
+        json={"significance": "Named after Ilia’s grandfather"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["significance"] == "Named after Ilia’s grandfather"
+    listed = authed.get("/api/names?kind=c1").json()["items"]
+    levi = next(n for n in listed if n["spelling"] == "Levi")
+    assert levi["significance"] == "Named after Ilia’s grandfather"
+
+
 def test_admin_delete_name(authed: TestClient) -> None:
     created = authed.post("/api/names", json={"kind": "c1", "spelling": "Temp"}).json()
     assert authed.delete(f"/api/names/{created['id']}").status_code == 403
     assert (
-        authed.delete(
-            f"/api/names/{created['id']}", headers={"X-Stork-Admin": "test-admin-token"}
-        ).status_code
-        == 200
+        authed.delete(f"/api/names/{created['id']}", headers={"X-Stork-Admin": "test-admin-token"}).status_code == 200
     )
 
 
@@ -326,10 +344,7 @@ def test_readonly_board_blocks_mutations(tmp_path, monkeypatch) -> None:
                 "/api/session",
                 json={"board_id": board_id, "display_name": "Visitor"},
             )
-            assert (
-                client2.post("/api/names", json={"kind": "c1", "spelling": "X"}).status_code
-                == 403
-            )
+            assert client2.post("/api/names", json={"kind": "c1", "spelling": "X"}).status_code == 403
             assert client2.get("/api/names?kind=c1").status_code == 200
         app_mod.store.close()
     # close first store if still open

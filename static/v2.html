@@ -449,6 +449,8 @@
         </div>
         <label for="spelling">Spelling</label>
         <input id="spelling" required aria-required="true" autocomplete="off" />
+        <label for="significance" style="margin-top:0.55rem">Why this name? (optional)</label>
+        <textarea id="significance" maxlength="500" placeholder="e.g. grandfather’s name, named after…"></textarea>
         <p class="hint">Written form for this column. Prefer a real recording over browser speech.</p>
         <details class="notes" open>
           <summary>Pronunciation / origin / meaning (optional)</summary>
@@ -499,7 +501,7 @@
       </ul>
       <h3>Names &amp; votes</h3>
       <ul>
-        <li>Tap a name to expand. ▲ / ▼ rank it (tap again to clear).</li>
+        <li>Tap a name to expand. ▲ / ▼ rank it (tap again to clear). <kbd>Esc</kbd> closes an open name.</li>
         <li>Suggest names below; pick which column with the toggles.</li>
       </ul>
       <h3>Columns</h3>
@@ -510,6 +512,7 @@
       </ul>
       <h3>Notes &amp; voice</h3>
       <ul>
+        <li><strong>Why this name?</strong> — personal note (grandfather, family story, etc.).</li>
         <li><strong>EN / RU / HE</strong> — spoken form, origin, meaning per language.</li>
         <li><strong>▶</strong> play (AI until you record) · <strong>●</strong> record · <strong>■</strong> stop</li>
         <li><strong>↺</strong> back to AI · <strong>✎</strong> edit notes · <strong>✓</strong> save</li>
@@ -575,7 +578,17 @@
         if (isTypingTarget(e.target)) return;
         e.preventDefault();
         toggleHelp();
+        return;
       }
+      if (e.key !== "Escape") return;
+      const help = document.getElementById("help-dialog");
+      if (help && help.open) return; // <dialog> closes itself on Esc
+      if (state.openId == null && state.editId == null) return;
+      e.preventDefault();
+      stopPlayback();
+      state.openId = null;
+      state.editId = null;
+      refreshLists();
     });
 
     function colLabel(col) {
@@ -741,7 +754,8 @@
       const L = (n.locales && n.locales[lang]) || {};
       const form = formFor(n, lang);
       const hasRec = !!(n.recordings && n.recordings[lang]);
-      const hasNotes = !!(L.origin || L.meaning || L.pronunciation);
+      const sig = (n.significance || "").trim();
+      const hasNotes = !!(L.origin || L.meaning || L.pronunciation || sig);
       const pills = ["en", "ru", "he"].map((l) =>
         `<button type="button" class="${lang === l ? "active" : ""}" data-lang="${l}">${l}</button>`
       ).join("");
@@ -749,6 +763,8 @@
       const spoken = L.pronunciation || form || "—";
       const notesView = `
         <div class="notes-view">
+          <span class="k">Why this name?</span>
+          <div dir="auto">${sig ? escapeHtml(sig) : `<span class="empty-hint">Not set</span>`}</div>
           <span class="k">Spoken (${lang})</span>
           <div dir="auto">${escapeHtml(spoken)}</div>
           <span class="k">Origin</span>
@@ -758,6 +774,10 @@
         </div>`;
       const notesEdit = `
         <div class="edit-grid">
+          <div>
+            <label for="sig-${n.id}">Why this name?</label>
+            <textarea id="sig-${n.id}" data-edit="significance" dir="auto" placeholder="e.g. grandfather’s name, named after…" maxlength="500">${escapeHtml(sig)}</textarea>
+          </div>
           <div>
             <label for="pron-${n.id}">Spoken form (${lang})</label>
             <input id="pron-${n.id}" data-edit="pronunciation" value="${escapeHtml(L.pronunciation || "")}" dir="auto" placeholder="${escapeHtml(form || n.spelling)}" />
@@ -776,7 +796,7 @@
           <div class="score">${n.score}</div>
           <div>
             <button type="button" class="name-btn" data-toggle dir="auto">${escapeHtml(n.spelling)}</button>
-            <p class="meta">${escapeHtml(n.created_by || "someone")} · ${n.vote_count}${hasRec ? " · voice" : ""}</p>
+            <p class="meta">${escapeHtml(n.created_by || "someone")} · ${n.vote_count}${hasRec ? " · voice" : ""}${sig ? ` · ${escapeHtml(sig.length > 42 ? sig.slice(0, 40) + "…" : sig)}` : ""}</p>
             <div class="drawer ${open ? "" : "hidden"}">
               <div class="say-row">
                 <div class="pills">${pills}</div>
@@ -853,13 +873,16 @@
           const card = btn.closest(".card");
           const id = Number(card.dataset.id);
           const lang = state.langById[id] || "en";
+          const sigEl = card.querySelector('[data-edit="significance"]');
           const locales = {};
           locales[lang] = {
             pronunciation: card.querySelector('[data-edit="pronunciation"]').value.trim(),
             origin: card.querySelector('[data-edit="origin"]').value.trim(),
             meaning: card.querySelector('[data-edit="meaning"]').value.trim(),
           };
-          await api(`/api/names/${id}`, { method: "PATCH", body: JSON.stringify({ locales }) });
+          const body = { locales };
+          if (sigEl) body.significance = sigEl.value.trim();
+          await api(`/api/names/${id}`, { method: "PATCH", body: JSON.stringify(body) });
           state.openId = id;
           state.editId = null;
           await refresh();
@@ -956,6 +979,7 @@
 
     function clearForm() {
       document.getElementById("spelling").value = "";
+      document.getElementById("significance").value = "";
       document.querySelectorAll("[data-loc][data-field]").forEach((el) => { el.value = ""; });
     }
 
@@ -1132,6 +1156,7 @@
           body: JSON.stringify({
             kind: state.kind,
             spelling,
+            significance: document.getElementById("significance").value.trim(),
             locales: localePayload(),
           }),
         });

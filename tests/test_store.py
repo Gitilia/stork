@@ -19,3 +19,14 @@ def test_store_ranks_by_score_then_alpha(tmp_path: Path) -> None:
     ranked = store.list_names(board_id, "c1")
     assert [n["spelling"] for n in ranked] == ["Bo", "Zed", "Ann"]
     store.close()
+
+
+def test_store_significance(tmp_path: Path) -> None:
+    store = Store(tmp_path / "sig.sqlite3", bootstrap_invite="sig-invite")
+    board_id = store.list_boards()[0]["id"]
+    n = store.add_name(board_id, "c1", "Noa", "x", significance="Aunt Mira’s middle name")
+    assert n["significance"] == "Aunt Mira’s middle name"
+    updated = store.update_name(n["id"], significance="Family favorite", board_id=board_id)
+    assert updated is not None
+    assert updated["significance"] == "Family favorite"
+    store.close()

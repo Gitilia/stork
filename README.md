@@ -26,7 +26,7 @@ Visitors open the link and enter a display name.
 
 - Renamable columns (First is fixed; `+` adds up to 4; ✕ removes extras)
 - Votes / ranking per board
-- Locale notes (en / ru / he) + voice recordings (re-record overwrites)
+- Locale notes (en / ru / he) + personal significance (why the name matters) + voice recordings (re-record overwrites)
 - Paper UI at `/`
 - Optional read-only boards via `STORK_READONLY_BOARD_IDS`
 
@@ -43,7 +43,7 @@ Visitors open the link and enter a display name.
 | GET | `/api/columns` | Columns for session board |
 | POST/PATCH/DELETE | `/api/columns…` | Add / rename / remove (not first; blocked if readonly) |
 | GET/POST | `/api/names` | List / add |
-| PATCH | `/api/names/{id}` | Locale notes |
+| PATCH | `/api/names/{id}` | Locale notes and/or personal significance |
 | POST | `/api/names/{id}/vote` | `{value: 1\|-1\|0}` |
 | POST/GET/DELETE | `/api/names/{id}/recording/{lang}` | Voice (magic sniff; max ~5 MiB) |
 | DELETE | `/api/names/{id}` | Admin header `X-Stork-Admin` |

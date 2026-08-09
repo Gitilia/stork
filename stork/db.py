@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS names (
   kind TEXT NOT NULL,
   spelling TEXT NOT NULL,
   created_by TEXT NOT NULL DEFAULT '',
+  significance TEXT NOT NULL DEFAULT '',
   created_at REAL NOT NULL,
   UNIQUE (board_id, kind, spelling COLLATE NOCASE)
 );
@@ -106,6 +107,7 @@ class Store:
             self._migrate_legacy_pre_boards()
             self._migrate_attach_boards(bootstrap_invite.strip(), bootstrap_title.strip() or "Family")
             self._conn.executescript(_SCHEMA)
+            self._migrate_significance_column()
             self._conn.commit()
 
     def close(self) -> None:
@@ -163,10 +165,7 @@ class Store:
                 )
                 """
             )
-            used = [
-                r["kind"]
-                for r in self._conn.execute("SELECT DISTINCT kind FROM names").fetchall()
-            ]
+            used = [r["kind"] for r in self._conn.execute("SELECT DISTINCT kind FROM names").fetchall()]
             ordered: list[str] = []
             for legacy in LEGACY_KIND_ORDER:
                 if legacy in used:
@@ -224,9 +223,7 @@ class Store:
                 ).fetchone()
                 if not found:
                     # Prefer updating the oldest board's invite only if unique
-                    oldest = self._conn.execute(
-                        "SELECT id FROM boards ORDER BY created_at ASC LIMIT 1"
-                    ).fetchone()
+                    oldest = self._conn.execute("SELECT id FROM boards ORDER BY created_at ASC LIMIT 1").fetchone()
                     if oldest and self._conn.execute("SELECT COUNT(*) AS n FROM boards").fetchone()["n"] == 1:
                         self._conn.execute(
                             "UPDATE boards SET invite_token = ? WHERE id = ?",
@@ -253,9 +250,7 @@ class Store:
             (board_id, bootstrap_title, invite, time.time()),
         )
         # If ignore hit (token clash), fetch existing
-        row = self._conn.execute(
-            "SELECT id FROM boards WHERE invite_token = ?", (invite,)
-        ).fetchone()
+        row = self._conn.execute("SELECT id FROM boards WHERE invite_token = ?", (invite,)).fetchone()
         board_id = row["id"]
 
         if needs_cols:
@@ -295,13 +290,19 @@ class Store:
                 CREATE INDEX IF NOT EXISTS idx_names_board_kind ON names(board_id, kind);
                 """
             )
-        if not self._conn.execute(
-            "SELECT 1 FROM board_columns WHERE board_id = ?", (board_id,)
-        ).fetchone():
+        if not self._conn.execute("SELECT 1 FROM board_columns WHERE board_id = ?", (board_id,)).fetchone():
             self._conn.execute(
                 "INSERT INTO board_columns (board_id, id, label, position, created_at) VALUES (?, 'c1', 'First', 0, ?)",
                 (board_id, time.time()),
             )
+
+    def _migrate_significance_column(self) -> None:
+        """Add personal significance note on names (why this name matters to the family)."""
+        if not self._table_exists("names"):
+            return
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(names)").fetchall()}
+        if "significance" not in cols:
+            self._conn.execute("ALTER TABLE names ADD COLUMN significance TEXT NOT NULL DEFAULT ''")
 
     def _create_board_unlocked(self, title: str, invite_token: str) -> dict[str, Any]:
         board_id = "b_" + secrets.token_urlsafe(8)
@@ -327,9 +328,7 @@ class Store:
         if not invite:
             return None
         with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM boards WHERE invite_token = ?", (invite,)
-            ).fetchone()
+            row = self._conn.execute("SELECT * FROM boards WHERE invite_token = ?", (invite,)).fetchone()
             return self._board_row(row) if row else None
 
     def find_board(self, board_id: str) -> dict[str, Any] | None:
@@ -352,9 +351,7 @@ class Store:
         title = (title or "").strip()[:80] or "Family"
         token = (invite_token or "").strip() or secrets.token_urlsafe(18)
         with self._lock:
-            if self._conn.execute(
-                "SELECT 1 FROM boards WHERE invite_token = ?", (token,)
-            ).fetchone():
+            if self._conn.execute("SELECT 1 FROM boards WHERE invite_token = ?", (token,)).fetchone():
                 raise ValueError("invite token already in use")
             board = self._create_board_unlocked(title, token)
             self._conn.execute(
@@ -369,9 +366,7 @@ class Store:
         if not title:
             raise ValueError("title required")
         with self._lock:
-            cur = self._conn.execute(
-                "UPDATE boards SET title = ? WHERE id = ?", (title, board_id)
-            )
+            cur = self._conn.execute("UPDATE boards SET title = ? WHERE id = ?", (title, board_id))
             if cur.rowcount == 0:
                 return None
             self._conn.commit()
@@ -388,15 +383,10 @@ class Store:
         if count <= 1:
             raise ValueError("keep at least one board")
         name_ids = [
-            r["id"]
-            for r in self._conn.execute(
-                "SELECT id FROM names WHERE board_id = ?", (board_id,)
-            ).fetchall()
+            r["id"] for r in self._conn.execute("SELECT id FROM names WHERE board_id = ?", (board_id,)).fetchall()
         ]
         for name_id in name_ids:
-            recs = self._conn.execute(
-                "SELECT path FROM recordings WHERE name_id = ?", (name_id,)
-            ).fetchall()
+            recs = self._conn.execute("SELECT path FROM recordings WHERE name_id = ?", (name_id,)).fetchall()
             for rec in recs:
                 path = self.audio_dir / rec["path"]
                 if path.is_file():
@@ -440,9 +430,7 @@ class Store:
         return deleted
 
     def _column_ids(self, board_id: str) -> set[str]:
-        rows = self._conn.execute(
-            "SELECT id FROM board_columns WHERE board_id = ?", (board_id,)
-        ).fetchall()
+        rows = self._conn.execute("SELECT id FROM board_columns WHERE board_id = ?", (board_id,)).fetchall()
         return {r["id"] for r in rows}
 
     def _column_row(self, board_id: str, row: sqlite3.Row) -> dict[str, Any]:
@@ -537,9 +525,7 @@ class Store:
                 ).fetchall()
             ]
             for name_id in name_ids:
-                recs = self._conn.execute(
-                    "SELECT path FROM recordings WHERE name_id = ?", (name_id,)
-                ).fetchall()
+                recs = self._conn.execute("SELECT path FROM recordings WHERE name_id = ?", (name_id,)).fetchall()
                 for rec in recs:
                     path = self.audio_dir / rec["path"]
                     if path.is_file():
@@ -587,9 +573,7 @@ class Store:
 
     def _recordings_flags(self, name_id: int) -> dict[str, bool]:
         flags = self._empty_recordings()
-        for row in self._conn.execute(
-            "SELECT lang FROM recordings WHERE name_id = ?", (name_id,)
-        ).fetchall():
+        for row in self._conn.execute("SELECT lang FROM recordings WHERE name_id = ?", (name_id,)).fetchall():
             flags[row["lang"]] = True
         return flags
 
@@ -610,6 +594,7 @@ class Store:
             "kind": row["kind"],
             "spelling": row["spelling"],
             "created_by": row["created_by"],
+            "significance": (row["significance"] if "significance" in row.keys() else "") or "",
             "created_at": row["created_at"],
             "locales": locales,
             "recordings": self._recordings_flags(row["id"]),
@@ -689,11 +674,13 @@ class Store:
         spelling: str,
         created_by: str,
         locales: dict[str, Any] | None = None,
+        significance: str = "",
     ) -> dict[str, Any]:
         spelling = spelling.strip()
         if not spelling or len(spelling) > 80:
             raise ValueError("spelling required (1–80 chars)")
         created_by = (created_by or "").strip()[:80]
+        significance = (significance or "").strip()[:500]
         locs = self._normalize_locales(locales)
         now = time.time()
         with self._lock:
@@ -701,8 +688,11 @@ class Store:
                 raise ValueError("unknown column")
             try:
                 cur = self._conn.execute(
-                    "INSERT INTO names (board_id, kind, spelling, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
-                    (board_id, kind, spelling, created_by, now),
+                    """
+                    INSERT INTO names (board_id, kind, spelling, created_by, significance, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (board_id, kind, spelling, created_by, significance, now),
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValueError("name already exists for this column") from exc
@@ -717,29 +707,36 @@ class Store:
         assert result is not None
         return result
 
-    def update_locales(
+    def update_name(
         self,
         name_id: int,
-        locales: dict[str, Any],
+        *,
+        locales: dict[str, Any] | None = None,
+        significance: str | None = None,
         board_id: str | None = None,
     ) -> dict[str, Any] | None:
-        if not locales:
+        """Patch locales and/or personal significance for a name."""
+        if significance is None and not locales:
             return self.get_name(name_id, board_id=board_id)
         patch: dict[str, dict[str, str]] = {}
-        for lang, raw in locales.items():
-            if lang not in LANGS or not isinstance(raw, dict):
-                continue
-            patch[lang] = {
-                "pronunciation": str(raw.get("pronunciation") or "").strip()[:200],
-                "origin": str(raw.get("origin") or "").strip()[:200],
-                "meaning": str(raw.get("meaning") or "").strip()[:500],
-            }
-        if not patch:
-            return self.get_name(name_id, board_id=board_id)
+        if locales:
+            for lang, raw in locales.items():
+                if lang not in LANGS or not isinstance(raw, dict):
+                    continue
+                patch[lang] = {
+                    "pronunciation": str(raw.get("pronunciation") or "").strip()[:200],
+                    "origin": str(raw.get("origin") or "").strip()[:200],
+                    "meaning": str(raw.get("meaning") or "").strip()[:500],
+                }
         with self._lock:
             row = self._conn.execute("SELECT id, board_id FROM names WHERE id = ?", (name_id,)).fetchone()
             if not row or (board_id is not None and row["board_id"] != board_id):
                 return None
+            if significance is not None:
+                self._conn.execute(
+                    "UPDATE names SET significance = ? WHERE id = ?",
+                    ((significance or "").strip()[:500], name_id),
+                )
             for lang, payload in patch.items():
                 self._conn.execute(
                     """
@@ -754,6 +751,14 @@ class Store:
                 )
             self._conn.commit()
         return self.get_name(name_id, board_id=board_id)
+
+    def update_locales(
+        self,
+        name_id: int,
+        locales: dict[str, Any],
+        board_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        return self.update_name(name_id, locales=locales, board_id=board_id)
 
     def vote(
         self,
@@ -897,9 +902,7 @@ class Store:
 
     def delete_name(self, name_id: int) -> bool:
         with self._lock:
-            recs = self._conn.execute(
-                "SELECT path FROM recordings WHERE name_id = ?", (name_id,)
-            ).fetchall()
+            recs = self._conn.execute("SELECT path FROM recordings WHERE name_id = ?", (name_id,)).fetchall()
             for rec in recs:
                 path = self.audio_dir / rec["path"]
                 if path.is_file():
