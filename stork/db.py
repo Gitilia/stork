@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS names (
   spelling TEXT NOT NULL,
   created_by TEXT NOT NULL DEFAULT '',
   significance TEXT NOT NULL DEFAULT '',
+  nicknames TEXT NOT NULL DEFAULT '',
   created_at REAL NOT NULL,
   UNIQUE (board_id, kind, spelling COLLATE NOCASE)
 );
@@ -108,6 +109,7 @@ class Store:
             self._migrate_attach_boards(bootstrap_invite.strip(), bootstrap_title.strip() or "Family")
             self._conn.executescript(_SCHEMA)
             self._migrate_significance_column()
+            self._migrate_nicknames_column()
             self._conn.commit()
 
     def close(self) -> None:
@@ -303,6 +305,23 @@ class Store:
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(names)").fetchall()}
         if "significance" not in cols:
             self._conn.execute("ALTER TABLE names ADD COLUMN significance TEXT NOT NULL DEFAULT ''")
+
+    def _migrate_nicknames_column(self) -> None:
+        """Add nickname ideas; backfill curated suggestions once when the column is added."""
+        from stork.nicknames import nicknames_for_new_name
+
+        if not self._table_exists("names"):
+            return
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(names)").fetchall()}
+        if "nicknames" in cols:
+            return
+        self._conn.execute("ALTER TABLE names ADD COLUMN nicknames TEXT NOT NULL DEFAULT ''")
+        rows = self._conn.execute("SELECT id, spelling FROM names").fetchall()
+        for row in rows:
+            suggested = nicknames_for_new_name(row["spelling"], "")
+            if not suggested:
+                continue
+            self._conn.execute("UPDATE names SET nicknames = ? WHERE id = ?", (suggested, row["id"]))
 
     def _create_board_unlocked(self, title: str, invite_token: str) -> dict[str, Any]:
         board_id = "b_" + secrets.token_urlsafe(8)
@@ -595,6 +614,10 @@ class Store:
             "spelling": row["spelling"],
             "created_by": row["created_by"],
             "significance": (row["significance"] if "significance" in row.keys() else "") or "",
+            "nicknames": self._nicknames_out(
+                row["spelling"],
+                (row["nicknames"] if "nicknames" in row.keys() else "") or "",
+            ),
             "created_at": row["created_at"],
             "locales": locales,
             "recordings": self._recordings_flags(row["id"]),
@@ -602,6 +625,11 @@ class Store:
             "vote_count": vote_count,
             "my_vote": my_vote,
         }
+
+    def _nicknames_out(self, spelling: str, raw: str) -> str:
+        from stork.nicknames import nicknames_excluding_spelling
+
+        return nicknames_excluding_spelling(spelling, raw)
 
     def list_names(self, board_id: str, kind: str, voter_key: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
@@ -675,12 +703,16 @@ class Store:
         created_by: str,
         locales: dict[str, Any] | None = None,
         significance: str = "",
+        nicknames: str = "",
     ) -> dict[str, Any]:
+        from stork.nicknames import nicknames_for_new_name
+
         spelling = spelling.strip()
         if not spelling or len(spelling) > 80:
             raise ValueError("spelling required (1–80 chars)")
         created_by = (created_by or "").strip()[:80]
         significance = (significance or "").strip()[:500]
+        nicknames = nicknames_for_new_name(spelling, nicknames)
         locs = self._normalize_locales(locales)
         now = time.time()
         with self._lock:
@@ -689,10 +721,10 @@ class Store:
             try:
                 cur = self._conn.execute(
                     """
-                    INSERT INTO names (board_id, kind, spelling, created_by, significance, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO names (board_id, kind, spelling, created_by, significance, nicknames, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (board_id, kind, spelling, created_by, significance, now),
+                    (board_id, kind, spelling, created_by, significance, nicknames, now),
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValueError("name already exists for this column") from exc
@@ -707,16 +739,48 @@ class Store:
         assert result is not None
         return result
 
+    def move_name(
+        self,
+        name_id: int,
+        new_kind: str,
+        board_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Move a name to another column on the same board (votes/locales/recordings stay)."""
+        new_kind = (new_kind or "").strip()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, board_id, kind, spelling FROM names WHERE id = ?",
+                (name_id,),
+            ).fetchone()
+            if not row or (board_id is not None and row["board_id"] != board_id):
+                return None
+            bid = row["board_id"]
+            if new_kind not in self._column_ids(bid):
+                raise ValueError("unknown column")
+            if row["kind"] != new_kind:
+                try:
+                    self._conn.execute(
+                        "UPDATE names SET kind = ? WHERE id = ?",
+                        (new_kind, name_id),
+                    )
+                    self._conn.commit()
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError("name already exists in that column") from exc
+        return self.get_name(name_id, board_id=bid)
+
     def update_name(
         self,
         name_id: int,
         *,
         locales: dict[str, Any] | None = None,
         significance: str | None = None,
+        nicknames: str | None = None,
         board_id: str | None = None,
     ) -> dict[str, Any] | None:
-        """Patch locales and/or personal significance for a name."""
-        if significance is None and not locales:
+        """Patch locales, significance, and/or nicknames for a name."""
+        from stork.nicknames import nicknames_excluding_spelling
+
+        if significance is None and nicknames is None and not locales:
             return self.get_name(name_id, board_id=board_id)
         patch: dict[str, dict[str, str]] = {}
         if locales:
@@ -729,13 +793,21 @@ class Store:
                     "meaning": str(raw.get("meaning") or "").strip()[:500],
                 }
         with self._lock:
-            row = self._conn.execute("SELECT id, board_id FROM names WHERE id = ?", (name_id,)).fetchone()
+            row = self._conn.execute(
+                "SELECT id, board_id, spelling FROM names WHERE id = ?",
+                (name_id,),
+            ).fetchone()
             if not row or (board_id is not None and row["board_id"] != board_id):
                 return None
             if significance is not None:
                 self._conn.execute(
                     "UPDATE names SET significance = ? WHERE id = ?",
                     ((significance or "").strip()[:500], name_id),
+                )
+            if nicknames is not None:
+                self._conn.execute(
+                    "UPDATE names SET nicknames = ? WHERE id = ?",
+                    (nicknames_excluding_spelling(row["spelling"], nicknames), name_id),
                 )
             for lang, payload in patch.items():
                 self._conn.execute(

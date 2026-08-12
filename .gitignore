@@ -15,12 +15,17 @@ Thumbs.db
 *credential*
 !*example*
 
-# --- Real data (commit *.example.* fixtures instead) ---
+# --- Real data (commit *.example.* fixtures + world-names corpus instead) ---
 data/
 !data/
 data/*
 !data/*.example.*
+!data/world-names.json
+!data/ATTRIBUTION.md
+!stork/data/
+!stork/data/**
 *.sqlite3
+# world-names.sqlite3 is built via `make corpus-db` and scp'd on deploy (too large for git)
 *.local.yml
 *.local.json
 

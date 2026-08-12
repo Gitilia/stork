@@ -14,6 +14,9 @@ from pydantic import BaseModel, Field
 
 from stork.audio import ext_for_content_type, sniff_audio
 from stork.db import LANGS, MAX_COLUMNS, Store
+from stork.names_corpus import SpinFilters
+from stork.names_corpus import meta as generator_meta
+from stork.names_corpus import spin as generator_spin
 from stork.rate_limit import limiter
 
 DATA_DIR = Path(os.environ.get("STORK_DATA", "./data"))
@@ -51,7 +54,7 @@ ALLOWED_AUDIO = {
     "video/webm",
 }
 
-app = FastAPI(title="Stork", docs_url=None, redoc_url=None)
+app = FastAPI(title="Stork", docs_url=None, redoc_url=None, openapi_url=None)
 store = Store(
     DATA_DIR / "stork.sqlite3",
     bootstrap_invite=INVITE_TOKEN,
@@ -72,7 +75,13 @@ class NameIn(BaseModel):
     kind: str = Field(pattern=r"^c[1-4]$")
     spelling: str = Field(min_length=1, max_length=80)
     significance: str = Field(default="", max_length=500)
+    nicknames: str = Field(default="", max_length=200)
     locales: dict[str, LocaleIn] = Field(default_factory=dict)
+    # Simplified suggest-form fields — shared origin/meaning; optional script forms.
+    origin: str = Field(default="", max_length=200)
+    meaning: str = Field(default="", max_length=500)
+    form_ru: str = Field(default="", max_length=200)
+    form_he: str = Field(default="", max_length=200)
 
 
 class ColumnPatch(BaseModel):
@@ -82,6 +91,23 @@ class ColumnPatch(BaseModel):
 class NamePatch(BaseModel):
     locales: dict[str, LocaleIn] = Field(default_factory=dict)
     significance: str | None = Field(default=None, max_length=500)
+    nicknames: str | None = Field(default=None, max_length=200)
+
+
+class MoveIn(BaseModel):
+    kind: str = Field(pattern=r"^c[1-4]$")
+
+
+class GeneratorSpinIn(BaseModel):
+    mode: str = Field(default="draw", pattern=r"^(draw|remix)$")
+    regions: list[str] = Field(default_factory=list, max_length=12)
+    length: int | None = Field(default=None, ge=1, le=40)
+    min_length: int | None = Field(default=None, ge=1, le=40)
+    max_length: int | None = Field(default=None, ge=1, le=40)
+    contains: str = Field(default="", max_length=40)
+    starts_with: str = Field(default="", max_length=20)
+    ends_with: str = Field(default="", max_length=20)
+    gender: str | None = Field(default=None, pattern=r"^(f|m|u)$")
 
 
 class VoteIn(BaseModel):
@@ -105,6 +131,11 @@ class BoardCreate(BaseModel):
 
 class BoardPatch(BaseModel):
     title: str = Field(min_length=1, max_length=80)
+
+
+class IdeaIn(BaseModel):
+    idea: str = Field(min_length=3, max_length=2000)
+    from_name: str = Field(default="", max_length=80)
 
 
 def _admin(
@@ -213,6 +244,84 @@ def _cookie_kwargs() -> dict[str, Any]:
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"ok": True, "service": "stork"}
+
+
+@app.post("/api/ideas")
+def submit_idea(
+    body: IdeaIn,
+    request: Request,
+    session: dict[str, str] = Depends(_session),
+) -> dict[str, Any]:
+    """Email a site idea to Ilia via levkine.ca SMTP (mailto fallback if unset)."""
+    from stork.mail import send_idea_email, smtp_configured
+
+    _rate_limit(request, "idea")
+    from_name = (body.from_name or "").strip() or session.get("display_name") or "Someone"
+    board_id = session.get("board_id") or ""
+    try:
+        result = send_idea_email(
+            idea=body.idea,
+            from_name=from_name,
+            board_id=board_id,
+            board_url=_board_url(board_id) if board_id else "",
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — surface SMTP/network failures cleanly
+        raise HTTPException(502, f"Could not send email: {exc}") from exc
+    return {
+        "ok": True,
+        "sent": bool(result.get("sent")),
+        "via": result.get("via"),
+        "mailto": result.get("mailto"),
+        "smtp_configured": smtp_configured(),
+    }
+
+
+@app.get("/api/nicknames/suggest")
+def nicknames_suggest(spelling: str = "", session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
+    from stork.nicknames import format_nicknames, suggest_nicknames
+
+    items = suggest_nicknames(spelling)
+    return {"spelling": spelling.strip(), "nicknames": items, "text": format_nicknames(items)}
+
+
+@app.get("/api/names/lookup")
+def names_lookup(spelling: str = "", session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
+    """Autofill hints: nicknames, origin/meaning when known, optional RU/HE written forms."""
+    from stork.name_meta import lookup_name_meta
+
+    return lookup_name_meta(spelling)
+
+
+@app.get("/api/generator/meta")
+def generator_meta_endpoint(session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
+    return generator_meta()
+
+
+@app.post("/api/generator/spin")
+def generator_spin_endpoint(
+    body: GeneratorSpinIn,
+    request: Request,
+    session: dict[str, str] = Depends(_session),
+) -> dict[str, Any]:
+    _rate_limit(request, "generator")
+    try:
+        return generator_spin(
+            body.mode,
+            SpinFilters(
+                regions=body.regions or None,
+                length=body.length,
+                min_length=body.min_length,
+                max_length=body.max_length,
+                contains=body.contains or None,
+                starts_with=body.starts_with or None,
+                ends_with=body.ends_with or None,
+                gender=body.gender,
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/meta")
@@ -370,7 +479,17 @@ def list_names(kind: str = "c1", session: dict[str, str] = Depends(_session)) ->
 @app.post("/api/names")
 def add_name(body: NameIn, session: dict[str, str] = Depends(_session)) -> dict[str, Any]:
     _assert_writable(session["board_id"])
+    from stork.name_meta import apply_flat_overrides, merge_locales_with_meta
+
     locales = {k: v.model_dump() for k, v in body.locales.items()}
+    locales = merge_locales_with_meta(body.spelling, locales)
+    locales = apply_flat_overrides(
+        locales,
+        origin=body.origin,
+        meaning=body.meaning,
+        form_ru=body.form_ru,
+        form_he=body.form_he,
+    )
     try:
         return store.add_name(
             board_id=session["board_id"],
@@ -379,6 +498,7 @@ def add_name(body: NameIn, session: dict[str, str] = Depends(_session)) -> dict[
             created_by=session["display_name"],
             locales=locales,
             significance=body.significance,
+            nicknames=body.nicknames,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -392,14 +512,31 @@ def patch_name(
 ) -> dict[str, Any]:
     _assert_writable(session["board_id"])
     locales = {k: v.model_dump() for k, v in body.locales.items()} if body.locales else None
-    if body.significance is None and not locales:
+    if body.significance is None and body.nicknames is None and not locales:
         raise HTTPException(400, "nothing to update")
     updated = store.update_name(
         name_id,
         locales=locales,
         significance=body.significance,
+        nicknames=body.nicknames,
         board_id=session["board_id"],
     )
+    if not updated:
+        raise HTTPException(404, "Name not found")
+    return updated
+
+
+@app.post("/api/names/{name_id}/move")
+def move_name(
+    name_id: int,
+    body: MoveIn,
+    session: dict[str, str] = Depends(_session),
+) -> dict[str, Any]:
+    _assert_writable(session["board_id"])
+    try:
+        updated = store.move_name(name_id, body.kind, board_id=session["board_id"])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if not updated:
         raise HTTPException(404, "Name not found")
     return updated
@@ -409,9 +546,11 @@ def patch_name(
 def vote_name(
     name_id: int,
     body: VoteIn,
+    request: Request,
     session: dict[str, str] = Depends(_session),
 ) -> dict[str, Any]:
     _assert_writable(session["board_id"])
+    _rate_limit(request, "vote")
     try:
         updated = store.vote(
             name_id=name_id,
@@ -581,9 +720,3 @@ def v2() -> RedirectResponse:
     return RedirectResponse(url="/", status_code=302)
 
 
-@app.get("/logos")
-def logos() -> FileResponse:
-    page = STATIC / "logos.html"
-    if not page.is_file():
-        raise HTTPException(404, "Logo gallery missing")
-    return FileResponse(page)

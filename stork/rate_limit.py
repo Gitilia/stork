@@ -23,6 +23,9 @@ DEFAULTS: dict[str, tuple[int, int]] = {
     "create_board": (_env_int("STORK_RL_BOARDS_PER_HOUR", 5), 3600),
     "session": (_env_int("STORK_RL_SESSIONS_PER_HOUR", 60), 3600),
     "upload": (_env_int("STORK_RL_UPLOADS_PER_HOUR", 30), 3600),
+    "idea": (_env_int("STORK_RL_IDEAS_PER_HOUR", 10), 3600),
+    "generator": (_env_int("STORK_RL_GENERATOR_PER_HOUR", 60), 3600),
+    "vote": (_env_int("STORK_RL_VOTES_PER_HOUR", 120), 3600),
 }
 
 
