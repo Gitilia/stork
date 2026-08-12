@@ -1,4 +1,4 @@
-.PHONY: help install test lint run docker-build seed
+.PHONY: help install test lint run docker-build seed corpus-db
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -14,6 +14,12 @@ lint: ## Ruff lint (CI hard gate)
 
 test: ## Pytest (CI hard gate)
 	pytest -q
+
+corpus-db: ## Build world-names.sqlite3 from names-dataset (+ optional dumps)
+	.venv/bin/pip install -q names-dataset
+	.venv/bin/python scripts/import_names_db.py \
+		$(if $(BULK),--bulk "$(BULK)",) \
+		$(if $(HADLEY),--hadley "$(HADLEY)",)
 
 run: ## Local uvicorn on :8094 (needs .env)
 	@test -f .env || (echo "Copy .env.example to .env first" && exit 1)

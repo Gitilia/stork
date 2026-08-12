@@ -44,11 +44,6 @@
       min-height: 100vh;
     }
     main { max-width: 1180px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
-    .topnav {
-      display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;
-      margin-bottom: 1.25rem; font-size: 0.9rem;
-    }
-    .topnav a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
     .hero {
       display: grid;
       grid-template-columns: auto 1fr;
@@ -97,6 +92,9 @@
       background: var(--ink); color: var(--paper);
       border-color: var(--ink); font-weight: 600;
       padding: 0.55rem 0.95rem;
+      line-height: 1.3;
+      min-height: 2.5rem;
+      overflow: visible;
     }
     button.ghost { background: transparent; color: var(--ink); }
     button:focus-visible, input:focus-visible, textarea:focus-visible {
@@ -120,7 +118,7 @@
     .boards {
       display: flex; gap: 1rem; flex: 1; min-width: 0;
       overflow-x: auto;
-      overflow-y: hidden;
+      overflow-y: visible;
       overscroll-behavior-x: contain;
       -webkit-overflow-scrolling: touch;
       scroll-snap-type: x mandatory;
@@ -133,6 +131,7 @@
       width: min(18.5rem, calc(100vw - 5.25rem));
       max-width: 22rem;
       scroll-snap-align: start;
+      overflow: visible;
     }
     @media (min-width: 860px) {
       .boards.cols-2 .sheet {
@@ -207,12 +206,32 @@
       font-variant-numeric: tabular-nums;
       font-weight: 700; text-align: center; padding-top: 0.15rem;
     }
+    .name-wrap { display: block; }
     .name-btn {
       all: unset; cursor: pointer; display: block; width: 100%;
       font-family: "Libre Baskerville", Georgia, serif;
       font-size: 1.2rem; letter-spacing: -0.01em;
     }
     .name-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+    /* Fixed overlay — not clipped by column / Suggest sheet */
+    .name-peek-float {
+      display: none;
+      position: fixed;
+      z-index: 1000;
+      min-width: 11.5rem;
+      max-width: min(18rem, 72vw);
+      padding: 0.5rem 0.6rem;
+      background: var(--sheet);
+      color: var(--ink);
+      border: 1px solid var(--rule);
+      box-shadow: 0 8px 22px rgba(20, 18, 14, 0.16);
+      font-size: 0.82rem;
+      line-height: 1.35;
+      pointer-events: none;
+    }
+    .name-peek-float.is-open { display: block; }
+    .name-peek-float .k { color: var(--muted); font-size: 0.72rem; display: block; margin-top: 0.25rem; }
+    .name-peek-float .k:first-child { margin-top: 0; }
     .meta { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8rem; }
     .votes { display: flex; flex-direction: column; gap: 0.25rem; }
     .votes button {
@@ -250,7 +269,6 @@
     }
     .notes-view .k { color: var(--muted); font-size: 0.78rem; display: block; margin-top: 0.35rem; }
     .notes-view .k:first-child { margin-top: 0; }
-    .notes-view .empty-hint { color: var(--muted); font-style: italic; }
     .voice-row {
       display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center;
       margin-top: 0.55rem;
@@ -275,34 +293,48 @@
       background: var(--sheet);
       color: var(--ink);
       padding: 0;
-      max-width: min(22rem, calc(100vw - 2rem));
+      width: min(40rem, calc(100vw - 1.5rem));
+      max-width: min(40rem, calc(100vw - 1.5rem));
+      max-height: min(90vh, 44rem);
       box-shadow: 0 10px 36px rgba(20, 20, 20, 0.18);
     }
     .help-dialog::backdrop { background: rgba(20, 18, 14, 0.35); }
-    .help-dialog .help-inner { padding: 1rem 1.1rem 1.05rem; }
+    .help-dialog .help-inner {
+      padding: 1rem 1.15rem 1.05rem;
+      max-height: min(90vh, 44rem);
+      overflow: auto;
+    }
     .help-dialog h2 {
       font-family: "Libre Baskerville", Georgia, serif;
-      font-size: 1.05rem; margin: 0 0 0.55rem;
+      font-size: 1.05rem; margin: 0 0 0.65rem;
     }
     .help-dialog p { margin: 0 0 0.55rem; color: var(--muted); font-size: 0.9rem; line-height: 1.4; }
+    .help-dialog .help-grid {
+      display: grid;
+      gap: 0.15rem 1.25rem;
+      grid-template-columns: 1fr;
+    }
+    @media (min-width: 640px) {
+      .help-dialog .help-grid { grid-template-columns: 1fr 1fr; }
+    }
     .help-dialog ul {
-      margin: 0 0 0.65rem; padding-left: 1.1rem;
-      color: var(--muted); font-size: 0.88rem; line-height: 1.45;
+      margin: 0 0 0.55rem; padding-left: 1.1rem;
+      color: var(--muted); font-size: 0.86rem; line-height: 1.4;
     }
     .help-dialog h3 {
       font-family: "Source Sans 3", sans-serif;
-      font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em;
+      font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em;
       text-transform: uppercase; color: var(--ink);
-      margin: 0.75rem 0 0.35rem;
+      margin: 0.55rem 0 0.3rem;
     }
-    .help-dialog h3:first-of-type { margin-top: 0.15rem; }
+    .help-dialog .help-grid > section:first-child h3 { margin-top: 0; }
     .help-dialog kbd {
       font-family: "Source Sans 3", sans-serif;
       font-size: 0.85rem; font-weight: 600;
       border: 1px solid var(--rule); padding: 0.05rem 0.35rem;
       background: var(--input-bg); color: var(--ink);
     }
-    .help-dialog .row { margin-top: 0.25rem; }
+    .help-dialog .row { margin-top: 0.55rem; }
     button.help-link, a.help-link {
       all: unset; cursor: pointer; color: var(--ink);
       text-decoration: underline; text-underline-offset: 2px;
@@ -358,10 +390,95 @@
     .board-readonly .voice-row,
     .board-readonly .votes,
     .board-readonly .remove-col,
-    .board-readonly .title-edit { pointer-events: none; opacity: 0.55; }
+    .board-readonly .title-edit,
+    .board-readonly [data-move],
+    .board-readonly .card[draggable],
+    .board-readonly #open-generator { pointer-events: none; opacity: 0.55; }
     .board-readonly .title-edit { border-color: transparent !important; }
     .board-readonly .add-col { display: none; }
     .board-readonly #suggest { display: none; }
+    .board-readonly #open-generator { display: none; }
+    .sheet.drop-hover {
+      outline: 2px dashed var(--ink);
+      outline-offset: 2px;
+      background: color-mix(in srgb, var(--chip) 70%, var(--paper));
+    }
+    .card.dragging { opacity: 0.45; }
+    .move-row {
+      display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;
+      margin-top: 0.55rem;
+    }
+    .move-row label { margin: 0; font-size: 0.78rem; }
+    .move-row select {
+      width: auto; min-width: 8rem; padding: 0.35rem 0.45rem;
+      border: 1px solid var(--rule); background: var(--input-bg); color: var(--ink);
+      font: inherit;
+    }
+    .gen-dialog {
+      border: 1px solid var(--rule);
+      background: var(--sheet);
+      color: var(--ink);
+      padding: 0;
+      max-width: min(26rem, calc(100vw - 1.25rem));
+      width: 100%;
+      max-height: min(92vh, 36rem);
+      margin: auto;
+    }
+    .gen-dialog::backdrop { background: rgba(20, 18, 14, 0.35); }
+    .gen-dialog .help-inner {
+      padding: 0.85rem 0.95rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      max-height: min(92vh, 36rem);
+      overflow: hidden;
+    }
+    .gen-dialog h2 { margin: 0 0 0.15rem; font-size: 1rem; }
+    .gen-dialog > .help-inner > .hint { margin: 0 0 0.15rem; font-size: 0.82rem; }
+    .gen-dialog label { margin: 0.15rem 0 0; font-size: 0.75rem; }
+    .gen-dialog .chips { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.2rem 0 0.15rem; }
+    .gen-dialog .chips button {
+      padding: 0.2rem 0.45rem; font-size: 0.75rem; min-height: 0; line-height: 1.2;
+      background: transparent; color: var(--ink); border: 1px solid var(--rule);
+    }
+    .gen-dialog .chips button.active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .gen-dialog .chips .hint { font-size: 0.68rem; margin: 0; }
+    .gen-more {
+      margin: 0;
+      border: 0;
+    }
+    .gen-more summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 0.78rem;
+      list-style: none;
+      margin: 0.1rem 0;
+    }
+    .gen-more summary::-webkit-details-marker { display: none; }
+    .gen-grid { display: grid; gap: 0.35rem 0.55rem; grid-template-columns: 1fr 1fr; margin-top: 0.15rem; }
+    .gen-grid label { margin: 0; font-size: 0.72rem; }
+    .gen-grid input, .gen-grid select {
+      padding: 0.35rem 0.45rem;
+      font-size: 0.9rem;
+      min-height: 0;
+    }
+    .gen-result {
+      margin: 0.35rem 0 0;
+      padding: 0.5rem 0.6rem;
+      border: 1px solid var(--rule);
+      background: var(--chip);
+      font-family: "Libre Baskerville", Georgia, serif;
+      font-size: 1.2rem;
+      flex: 0 0 auto;
+    }
+    .gen-dialog .row button {
+      line-height: 1.25;
+      min-height: 2.35rem;
+      padding: 0.45rem 0.85rem;
+      font-size: 0.9rem;
+    }
+    .gen-dialog .row { align-items: center; margin-top: 0.35rem !important; gap: 0.4rem; }
+    .gen-dialog .gen-actions { flex: 0 0 auto; }
     .foot {
       margin-top: 1.5rem; padding-top: 0.85rem;
       border-top: 1px solid var(--rule);
@@ -386,10 +503,6 @@
       <button type="button" data-theme-toggle="system">System</button>
     </div>
 
-    <div class="topnav">
-      <a href="/logos">Logo concepts</a>
-    </div>
-
     <header class="hero">
       <img src="/static/logo-hero.png" alt="" width="88" height="88" />
       <div>
@@ -402,8 +515,9 @@
       <p class="hint" style="margin-top:0">Start a private board, add names, then share the link. No password — the link is the key. Anyone with the link can edit.</p>
       <label for="board-title">Board title</label>
       <input id="board-title" value="Name board" autocomplete="off" />
-      <label for="display-new" style="margin-top:0.6rem">Your name</label>
-      <input id="display-new" autocomplete="nickname" />
+      <label for="display-new" style="margin-top:0.6rem">What should we call you?</label>
+      <input id="display-new" autocomplete="nickname" placeholder="e.g. Ira — your name, not a baby name" />
+      <p class="hint">This is your display name on votes — not a name you’re suggesting for the board.</p>
       <p class="error hidden" id="landing-error" role="alert" aria-live="polite"></p>
       <div class="row" style="margin-top:0.65rem">
         <button id="start-board" type="button">Start new board</button>
@@ -412,9 +526,9 @@
     </section>
 
     <section id="gate" class="sheet hidden">
-      <p class="hint" style="margin-top:0" id="gate-hint">Join this board — enter the name others will see on your votes.</p>
-      <label for="display">Your name</label>
-      <input id="display" autocomplete="nickname" />
+      <p class="hint" style="margin-top:0" id="gate-hint">Join this board — pick a display name others will see on your votes (not a baby name).</p>
+      <label for="display">What should we call you?</label>
+      <input id="display" autocomplete="nickname" placeholder="e.g. Ira — your name on votes" />
       <p class="error hidden" id="gate-error" role="alert" aria-live="polite"></p>
       <div class="row" style="margin-top:0.65rem">
         <button id="enter" type="button">Enter</button>
@@ -430,6 +544,8 @@
         <span id="who"></span>
         <span class="who-actions">
           <button type="button" class="help-chip" data-open-help aria-label="Help" title="Help">?</button>
+          <button type="button" class="ghost" id="open-generator" style="padding:0.35rem 0.6rem;font-size:0.85rem">Name generator</button>
+          <button type="button" class="ghost" id="open-ideas" style="padding:0.35rem 0.6rem;font-size:0.85rem">Site ideas</button>
           <button type="button" class="ghost" id="share-link" style="padding:0.35rem 0.6rem;font-size:0.85rem">Copy share link</button>
           <button type="button" class="ghost" id="leave-board" style="padding:0.35rem 0.6rem;font-size:0.85rem">Leave board</button>
           <a href="#suggest" id="suggest-jump">Suggest a name</a>
@@ -447,36 +563,35 @@
           <h2>Suggest a name</h2>
           <div class="kind-toggle" id="kind-toggle"></div>
         </div>
-        <label for="spelling">Spelling</label>
-        <input id="spelling" required aria-required="true" autocomplete="off" />
-        <p class="hint">Written form for this column. Prefer a real recording over browser speech.</p>
-        <details class="notes" open>
-          <summary>Pronunciation / origin / meaning (optional)</summary>
-          <div class="grid-3">
-            <div>
-              <label>English form</label>
-              <input data-loc="en" data-field="pronunciation" placeholder="Name" />
-              <label style="margin-top:0.35rem">Origin</label>
-              <input data-loc="en" data-field="origin" />
-              <label style="margin-top:0.35rem">Meaning</label>
-              <textarea data-loc="en" data-field="meaning"></textarea>
-            </div>
-            <div>
-              <label>Russian form</label>
-              <input data-loc="ru" data-field="pronunciation" placeholder="Имя" />
-              <label style="margin-top:0.35rem">Origin</label>
-              <input data-loc="ru" data-field="origin" />
-              <label style="margin-top:0.35rem">Meaning</label>
-              <textarea data-loc="ru" data-field="meaning"></textarea>
-            </div>
-            <div>
-              <label>Hebrew form</label>
-              <input data-loc="he" data-field="pronunciation" placeholder="שם" dir="auto" />
-              <label style="margin-top:0.35rem">Origin</label>
-              <input data-loc="he" data-field="origin" dir="auto" />
-              <label style="margin-top:0.35rem">Meaning</label>
-              <textarea data-loc="he" data-field="meaning" dir="auto"></textarea>
-            </div>
+        <label for="spelling">Baby name</label>
+        <input id="spelling" required aria-required="true" autocomplete="off" placeholder="Spelling as you’d write it" />
+        <label for="nicknames" style="margin-top:0.55rem">Nicknames (optional)</label>
+        <input id="nicknames" maxlength="200" autocomplete="off" placeholder="Filled for common names — edit anytime" />
+        <label for="significance" style="margin-top:0.55rem">Why this name? (optional)</label>
+        <textarea id="significance" maxlength="500" placeholder="The interesting part — family story, feel, namesake…"></textarea>
+        <p class="hint" id="meta-hint" hidden></p>
+        <details class="notes">
+          <summary>More details (optional)</summary>
+          <p class="hint" style="margin-top:0.35rem">Origin and meaning are filled when we know the name. Override only if needed — same gloss for every language (names aren’t translated; other scripts are written forms).</p>
+          <label for="meta-origin">Origin</label>
+          <input id="meta-origin" maxlength="200" autocomplete="off" placeholder="e.g. Hebrew" />
+          <label for="meta-meaning" style="margin-top:0.35rem">Meaning</label>
+          <textarea id="meta-meaning" maxlength="500" placeholder="Leave blank for brand-new / unknown names"></textarea>
+          <label for="form-ru" style="margin-top:0.35rem">Russian written form</label>
+          <input id="form-ru" maxlength="200" autocomplete="off" placeholder="Имя" />
+          <label for="form-he" style="margin-top:0.35rem">Hebrew written form</label>
+          <input id="form-he" maxlength="200" autocomplete="off" placeholder="שם" dir="auto" />
+          <!-- Hidden legacy loc fields kept for clearForm / localePayload compatibility -->
+          <div class="hidden" aria-hidden="true">
+            <input data-loc="en" data-field="pronunciation" />
+            <input data-loc="en" data-field="origin" />
+            <textarea data-loc="en" data-field="meaning"></textarea>
+            <input data-loc="ru" data-field="pronunciation" />
+            <input data-loc="ru" data-field="origin" />
+            <textarea data-loc="ru" data-field="meaning"></textarea>
+            <input data-loc="he" data-field="pronunciation" />
+            <input data-loc="he" data-field="origin" />
+            <textarea data-loc="he" data-field="meaning"></textarea>
           </div>
         </details>
         <p class="error hidden" id="add-error" role="alert" aria-live="polite"></p>
@@ -488,35 +603,123 @@
 
     <p class="foot">Paper board · <button type="button" class="help-link" data-open-help>Help</button> · press <kbd>?</kbd></p>
   </main>
+  <div id="name-peek-float" class="name-peek-float" role="tooltip" hidden></div>
   <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
     <div class="help-inner">
       <h2 id="help-title">How this board works</h2>
-      <h3>Sharing</h3>
-      <ul>
-        <li>The <strong>/b/…</strong> link is the key — no password. Anyone with the link can edit.</li>
-        <li>Use <strong>Copy share link</strong>. Everyone picks a display name for votes.</li>
-        <li>Public demo boards are <strong>read-only</strong> showcases — start your own from home.</li>
-      </ul>
-      <h3>Names &amp; votes</h3>
-      <ul>
-        <li>Tap a name to expand. ▲ / ▼ rank it (tap again to clear).</li>
-        <li>Suggest names below; pick which column with the toggles.</li>
-      </ul>
-      <h3>Columns</h3>
-      <ul>
-        <li>Rename a column title in place. <strong>+</strong> adds another (up to 4).</li>
-        <li><strong>✕</strong> removes an extra column (the first stays).</li>
-        <li>On phone, swipe sideways between columns.</li>
-      </ul>
-      <h3>Notes &amp; voice</h3>
-      <ul>
-        <li><strong>EN / RU / HE</strong> — spoken form, origin, meaning per language.</li>
-        <li><strong>▶</strong> play (AI until you record) · <strong>●</strong> record · <strong>■</strong> stop</li>
-        <li><strong>↺</strong> back to AI · <strong>✎</strong> edit notes · <strong>✓</strong> save</li>
-      </ul>
+      <div class="help-grid">
+        <section>
+          <h3>Sharing</h3>
+          <ul>
+            <li>The <strong>/b/…</strong> link is the key — no password. Anyone with the link can edit.</li>
+            <li>Use <strong>Copy share link</strong>. Everyone picks a <em>display name</em> for votes (not a baby name).</li>
+            <li>Public demo boards are <strong>read-only</strong> showcases — start your own from home.</li>
+          </ul>
+          <h3>Names &amp; votes</h3>
+          <ul>
+            <li>Hover a name for a quick peek; tap to expand. Drag onto another column to move it (or <strong>Move to…</strong>). ▲ / ▼ rank it (tap again to clear). <kbd>Esc</kbd> closes an open name.</li>
+            <li>Suggest names below; pick which column with the toggles.</li>
+          </ul>
+          <h3>Columns</h3>
+          <ul>
+            <li>Rename a column title in place. <strong>+</strong> adds another (up to 4).</li>
+            <li><strong>✕</strong> removes an extra column (the first stays). On phone, swipe sideways between columns.</li>
+          </ul>
+        </section>
+        <section>
+          <h3>Notes &amp; voice</h3>
+          <ul>
+            <li><strong>Nicknames</strong> — short forms (Su for Suzy); auto-filled for common names, editable.</li>
+            <li><strong>Why this name?</strong> — personal note (grandfather, family story, etc.) — the part only you know.</li>
+            <li><strong>Origin / meaning</strong> — filled when we know the name; override under More details. Same gloss in every language (names aren’t “translated”; RU/HE are written forms).</li>
+            <li><strong>▶</strong> play (AI until you record) · <strong>●</strong> record · <strong>■</strong> stop</li>
+            <li><strong>↺</strong> back to AI · <strong>✎</strong> edit notes · <strong>✓</strong> save</li>
+            <li><strong>Site ideas</strong> — send improvement ideas; they email Ilia (Gmail via levkine mail).</li>
+          </ul>
+          <h3>Name generator</h3>
+          <ul>
+            <li><strong>Draw</strong> picks from a world first-name list; <strong>Remix</strong> mashes syllables from matches.</li>
+            <li>Filter by region, length, letters to include, starts/ends with — then Add to a column.</li>
+            <li>Length / letter filters apply to the <em>result</em> (Draw and Remix).</li>
+          </ul>
+        </section>
+      </div>
       <div class="row">
         <button type="button" id="help-close">Close</button>
         <span class="hint" style="margin:0">Esc or <kbd>?</kbd></span>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="gen-dialog" class="gen-dialog" aria-labelledby="gen-title">
+    <div class="help-inner">
+      <h2 id="gen-title">Name generator</h2>
+      <p class="hint">Draw a real name or remix syllables. Filters apply to the result.</p>
+      <label>Mode</label>
+      <div class="chips" id="gen-modes">
+        <button type="button" class="active" data-gen-mode="draw">Draw</button>
+        <button type="button" data-gen-mode="remix">Remix</button>
+      </div>
+      <label>Regions</label>
+      <div class="chips" id="gen-regions"></div>
+      <details class="gen-more" id="gen-more-regions">
+        <summary>+ more regions</summary>
+        <div class="chips" id="gen-regions-more"></div>
+      </details>
+      <div class="gen-grid">
+        <div>
+          <label for="gen-length">Exact length</label>
+          <input id="gen-length" type="number" min="1" max="40" placeholder="e.g. 4" />
+        </div>
+        <div>
+          <label for="gen-gender">Gender</label>
+          <select id="gen-gender">
+            <option value="">Any</option>
+            <option value="f">Feminine-leaning</option>
+            <option value="m">Masculine-leaning</option>
+          </select>
+        </div>
+        <div>
+          <label for="gen-contains">Must contain</label>
+          <input id="gen-contains" placeholder="e.g. Z" autocomplete="off" />
+        </div>
+        <div>
+          <label for="gen-starts">Starts with</label>
+          <input id="gen-starts" autocomplete="off" />
+        </div>
+        <div>
+          <label for="gen-ends">Ends with</label>
+          <input id="gen-ends" autocomplete="off" />
+        </div>
+        <div>
+          <label for="gen-column">Add to column</label>
+          <select id="gen-column"></select>
+        </div>
+      </div>
+      <p class="error hidden" id="gen-error" role="alert" aria-live="polite"></p>
+      <div class="gen-result hidden" id="gen-result">
+        <div id="gen-spelling"></div>
+        <p class="hint" id="gen-hint"></p>
+      </div>
+      <div class="row gen-actions">
+        <button type="button" id="gen-spin">Spin</button>
+        <button type="button" class="ghost" id="gen-add" disabled>Add to board</button>
+        <button type="button" class="ghost" id="gen-close">Close</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="ideas-dialog" class="gen-dialog" aria-labelledby="ideas-title">
+    <div class="help-inner">
+      <h2 id="ideas-title">Site ideas</h2>
+      <p class="hint">Suggest an improvement for this board. It emails Ilia (Gmail via levkine.ca mail).</p>
+      <label for="idea-from">Your name</label>
+      <input id="idea-from" autocomplete="nickname" maxlength="80" />
+      <label for="idea-text" style="margin-top:0.45rem">Your idea</label>
+      <textarea id="idea-text" maxlength="2000" rows="5" placeholder="e.g. show nickname chips on the card…" required></textarea>
+      <p class="error hidden" id="ideas-error" role="alert" aria-live="polite"></p>
+      <p class="hint hidden" id="ideas-ok" role="status"></p>
+      <div class="row gen-actions">
+        <button type="button" id="ideas-send">Send idea</button>
+        <button type="button" class="ghost" id="ideas-close">Close</button>
       </div>
     </div>
   </dialog>
@@ -536,6 +739,9 @@
       langById: {},
       recording: null,
       pendingContinue: null,
+      genMode: "draw",
+      genRegions: new Set(),
+      genLast: null,
     };
     let speakingBtn = null;
     let audioEl = null;
@@ -575,8 +781,25 @@
         if (isTypingTarget(e.target)) return;
         e.preventDefault();
         toggleHelp();
+        return;
       }
+      if (e.key !== "Escape") return;
+      hideNamePeek();
+      const help = document.getElementById("help-dialog");
+      if (help && help.open) return; // <dialog> closes itself on Esc
+      const gen = document.getElementById("gen-dialog");
+      if (gen && gen.open) return;
+      const ideas = document.getElementById("ideas-dialog");
+      if (ideas && ideas.open) return;
+      if (state.openId == null && state.editId == null) return;
+      e.preventDefault();
+      stopPlayback();
+      state.openId = null;
+      state.editId = null;
+      refreshLists();
     });
+    window.addEventListener("scroll", () => hideNamePeek(), true);
+    window.addEventListener("resize", () => hideNamePeek());
 
     function colLabel(col) {
       const label = (col && col.label || "").trim();
@@ -697,6 +920,7 @@
             const col = state.columns.find((c) => c.id === id);
             if (col) col.label = updated.label;
             renderKindToggle();
+            fillGenColumnSelect();
           } catch (e) {
             alert(e.message || "Could not rename column");
           }
@@ -722,9 +946,39 @@
             if (state.kind === id) state.kind = state.columns[0]?.id || "c1";
             renderBoards();
             renderKindToggle();
+            fillGenColumnSelect();
             await refresh();
           } catch (e) {
             alert(e.message || "Could not remove column");
+          }
+        });
+      });
+      boards.querySelectorAll(".sheet[data-col]").forEach((sheet) => {
+        const colId = sheet.dataset.col;
+        sheet.addEventListener("dragover", (e) => {
+          if (state.readonly) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          sheet.classList.add("drop-hover");
+        });
+        sheet.addEventListener("dragleave", () => sheet.classList.remove("drop-hover"));
+        sheet.addEventListener("drop", async (e) => {
+          sheet.classList.remove("drop-hover");
+          if (state.readonly) return;
+          e.preventDefault();
+          const nameId = Number(e.dataTransfer.getData("text/stork-name-id"));
+          const fromKind = e.dataTransfer.getData("text/stork-name-kind");
+          if (!nameId || !fromKind || fromKind === colId) return;
+          try {
+            await api(`/api/names/${nameId}/move`, {
+              method: "POST",
+              body: JSON.stringify({ kind: colId }),
+            });
+            state.openId = null;
+            state.editId = null;
+            await refresh();
+          } catch (err) {
+            alert(err.message || "Could not move name");
           }
         });
       });
@@ -732,6 +986,79 @@
       addBtn.disabled = state.columns.length >= MAX_COLUMNS;
       addBtn.title = addBtn.disabled ? "Maximum 4 columns" : "Add another name column";
       state.columns.forEach((col) => renderList(col.id));
+      fillGenColumnSelect();
+    }
+
+    function noteRow(label, value) {
+      const text = (value || "").trim();
+      if (!text) return "";
+      return `<span class="k">${escapeHtml(label)}</span><div dir="auto">${escapeHtml(text)}</div>`;
+    }
+
+    /** Nicknames for display — drop any that match the spelling itself. */
+    function nicknamesForDisplay(spelling, raw) {
+      const key = (spelling || "").trim().toLocaleLowerCase();
+      return (raw || "")
+        .split(/[,;/]+/)
+        .map((p) => p.trim())
+        .filter((p) => p && p.toLocaleLowerCase() !== key)
+        .filter((p, i, arr) => arr.findIndex((x) => x.toLocaleLowerCase() === p.toLocaleLowerCase()) === i)
+        .join(", ");
+    }
+
+    function peekHtml(n) {
+      const L = (n.locales && n.locales.en) || {};
+      const spoken = (L.pronunciation || "").trim() || n.spelling;
+      const nicks = nicknamesForDisplay(n.spelling, n.nicknames);
+      const parts = [
+        noteRow("Nick", nicks),
+        noteRow("Why", n.significance),
+        noteRow("Says", spoken),
+        noteRow("Origin", L.origin),
+        noteRow("Meaning", L.meaning),
+      ].filter(Boolean);
+      return parts.join("");
+    }
+
+    function hideNamePeek() {
+      const el = document.getElementById("name-peek-float");
+      if (!el) return;
+      el.classList.remove("is-open");
+      el.hidden = true;
+      el.innerHTML = "";
+    }
+
+    function showNamePeek(anchor, n) {
+      if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+      const card = anchor.closest(".card");
+      if (card && card.querySelector(".drawer:not(.hidden)")) {
+        hideNamePeek();
+        return;
+      }
+      const html = peekHtml(n);
+      const el = document.getElementById("name-peek-float");
+      if (!html || !el) {
+        hideNamePeek();
+        return;
+      }
+      el.innerHTML = html;
+      el.hidden = false;
+      el.classList.add("is-open");
+      const rect = anchor.getBoundingClientRect();
+      const pad = 8;
+      // Measure after visible for correct size
+      const pw = el.offsetWidth;
+      const ph = el.offsetHeight;
+      let left = rect.left;
+      let top = rect.bottom + 6;
+      if (left + pw > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - pw - pad);
+      if (left < pad) left = pad;
+      if (top + ph > window.innerHeight - pad) {
+        top = rect.top - ph - 6;
+      }
+      if (top < pad) top = pad;
+      el.style.left = `${Math.round(left)}px`;
+      el.style.top = `${Math.round(top)}px`;
     }
 
     function renderCard(n, kind) {
@@ -741,23 +1068,35 @@
       const L = (n.locales && n.locales[lang]) || {};
       const form = formFor(n, lang);
       const hasRec = !!(n.recordings && n.recordings[lang]);
-      const hasNotes = !!(L.origin || L.meaning || L.pronunciation);
+      const sig = (n.significance || "").trim();
+      const nicksRaw = (n.nicknames || "").trim();
+      const nicks = nicknamesForDisplay(n.spelling, nicksRaw);
+      const spoken = (L.pronunciation || "").trim() || form;
+      const hasNotes = !!(L.origin || L.meaning || L.pronunciation || sig || nicksRaw);
       const pills = ["en", "ru", "he"].map((l) =>
         `<button type="button" class="${lang === l ? "active" : ""}" data-lang="${l}">${l}</button>`
       ).join("");
       const recActive = state.recording && state.recording.nameId === n.id && state.recording.lang === lang;
-      const spoken = L.pronunciation || form || "—";
-      const notesView = `
-        <div class="notes-view">
-          <span class="k">Spoken (${lang})</span>
-          <div dir="auto">${escapeHtml(spoken)}</div>
-          <span class="k">Origin</span>
-          <div dir="auto">${L.origin ? escapeHtml(L.origin) : `<span class="empty-hint">Not set</span>`}</div>
-          <span class="k">Meaning</span>
-          <div dir="auto">${L.meaning ? escapeHtml(L.meaning) : `<span class="empty-hint">Not set</span>`}</div>
-        </div>`;
+      const notesBody = [
+        noteRow("Nicknames", nicks),
+        noteRow("Why this name?", sig),
+        noteRow(`Spoken (${lang})`, spoken),
+        noteRow("Origin", L.origin),
+        noteRow("Meaning", L.meaning),
+      ].filter(Boolean).join("");
+      const notesView = notesBody
+        ? `<div class="notes-view">${notesBody}</div>`
+        : "";
       const notesEdit = `
         <div class="edit-grid">
+          <div>
+            <label for="nick-${n.id}">Nicknames</label>
+            <input id="nick-${n.id}" data-edit="nicknames" value="${escapeHtml(nicksRaw)}" dir="auto" placeholder="e.g. Su, Sue" maxlength="200" />
+          </div>
+          <div>
+            <label for="sig-${n.id}">Why this name?</label>
+            <textarea id="sig-${n.id}" data-edit="significance" dir="auto" placeholder="e.g. grandfather’s name, named after…" maxlength="500">${escapeHtml(sig)}</textarea>
+          </div>
           <div>
             <label for="pron-${n.id}">Spoken form (${lang})</label>
             <input id="pron-${n.id}" data-edit="pronunciation" value="${escapeHtml(L.pronunciation || "")}" dir="auto" placeholder="${escapeHtml(form || n.spelling)}" />
@@ -771,12 +1110,27 @@
             <textarea id="mean-${n.id}" data-edit="meaning" dir="auto" placeholder="What it means">${escapeHtml(L.meaning || "")}</textarea>
           </div>
         </div>`;
+      const moveOpts = state.columns
+        .filter((c) => c.id !== kind)
+        .map((c) => `<option value="${c.id}">${escapeHtml(colLabel(c))}</option>`)
+        .join("");
+      const moveRow = moveOpts
+        ? `<div class="move-row">
+            <label for="move-${n.id}">Move to</label>
+            <select id="move-${n.id}" data-move>
+              <option value="">Choose column…</option>
+              ${moveOpts}
+            </select>
+          </div>`
+        : "";
       return `
-        <article class="card" data-id="${n.id}" data-kind="${kind}">
+        <article class="card" data-id="${n.id}" data-kind="${kind}" ${state.readonly ? "" : 'draggable="true"'}>
           <div class="score">${n.score}</div>
           <div>
-            <button type="button" class="name-btn" data-toggle dir="auto">${escapeHtml(n.spelling)}</button>
-            <p class="meta">${escapeHtml(n.created_by || "someone")} · ${n.vote_count}${hasRec ? " · voice" : ""}</p>
+            <div class="name-wrap" data-peek>
+              <button type="button" class="name-btn" data-toggle dir="auto">${escapeHtml(n.spelling)}</button>
+            </div>
+            <p class="meta">${escapeHtml(n.created_by || "someone")} · ${n.vote_count}${hasRec ? " · voice" : ""}${nicks ? ` · ${escapeHtml(nicks.length > 28 ? nicks.slice(0, 26) + "…" : nicks)}` : ""}${sig ? ` · ${escapeHtml(sig.length > 42 ? sig.slice(0, 40) + "…" : sig)}` : ""}</p>
             <div class="drawer ${open ? "" : "hidden"}">
               <div class="say-row">
                 <div class="pills">${pills}</div>
@@ -784,6 +1138,7 @@
                 <span class="voice-status">${hasRec ? "<strong>Your voice</strong>" : "AI speech"}</span>
               </div>
               ${editing || !hasNotes ? notesEdit : notesView}
+              ${moveRow}
               <div class="voice-row">
                 ${editing || !hasNotes
                   ? `<button type="button" class="icon-btn" data-save-notes aria-label="Save notes" title="Save">✓</button>`
@@ -801,8 +1156,31 @@
     }
 
     function bind(root, items) {
+      hideNamePeek();
+      root.querySelectorAll(".card[draggable]").forEach((card) => {
+        card.addEventListener("dragstart", (e) => {
+          if (e.target.closest("input, textarea, select, button.icon-btn, button.play, .pills")) {
+            e.preventDefault();
+            return;
+          }
+          card.classList.add("dragging");
+          e.dataTransfer.setData("text/stork-name-id", card.dataset.id);
+          e.dataTransfer.setData("text/stork-name-kind", card.dataset.kind);
+          e.dataTransfer.effectAllowed = "move";
+        });
+        card.addEventListener("dragend", () => card.classList.remove("dragging"));
+      });
+      root.querySelectorAll("[data-peek]").forEach((wrap) => {
+        const card = wrap.closest(".card");
+        const id = Number(card && card.dataset.id);
+        const item = items.find((x) => x.id === id);
+        if (!item) return;
+        wrap.addEventListener("mouseenter", () => showNamePeek(wrap, item));
+        wrap.addEventListener("mouseleave", () => hideNamePeek());
+      });
       root.querySelectorAll("[data-toggle]").forEach((btn) => {
         btn.addEventListener("click", () => {
+          hideNamePeek();
           const id = Number(btn.closest(".card").dataset.id);
           if (state.openId === id) {
             state.openId = null;
@@ -818,6 +1196,23 @@
         btn.addEventListener("click", () => {
           state.editId = Number(btn.closest(".card").dataset.id);
           renderList(btn.closest(".card").dataset.kind);
+        });
+      });
+      root.querySelectorAll("[data-move]").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          const kind = sel.value;
+          if (!kind) return;
+          const card = sel.closest(".card");
+          const id = Number(card.dataset.id);
+          try {
+            await api(`/api/names/${id}/move`, { method: "POST", body: JSON.stringify({ kind }) });
+            state.openId = null;
+            state.editId = null;
+            await refresh();
+          } catch (e) {
+            alert(e.message || "Could not move name");
+            sel.value = "";
+          }
         });
       });
       root.querySelectorAll("[data-vote]").forEach((btn) => {
@@ -853,13 +1248,18 @@
           const card = btn.closest(".card");
           const id = Number(card.dataset.id);
           const lang = state.langById[id] || "en";
+          const sigEl = card.querySelector('[data-edit="significance"]');
+          const nickEl = card.querySelector('[data-edit="nicknames"]');
           const locales = {};
           locales[lang] = {
             pronunciation: card.querySelector('[data-edit="pronunciation"]').value.trim(),
             origin: card.querySelector('[data-edit="origin"]').value.trim(),
             meaning: card.querySelector('[data-edit="meaning"]').value.trim(),
           };
-          await api(`/api/names/${id}`, { method: "PATCH", body: JSON.stringify({ locales }) });
+          const body = { locales };
+          if (sigEl) body.significance = sigEl.value.trim();
+          if (nickEl) body.nicknames = nickEl.value.trim();
+          await api(`/api/names/${id}`, { method: "PATCH", body: JSON.stringify(body) });
           state.openId = id;
           state.editId = null;
           await refresh();
@@ -956,7 +1356,41 @@
 
     function clearForm() {
       document.getElementById("spelling").value = "";
+      document.getElementById("nicknames").value = "";
+      lastAutoNicks = "";
+      lastAutoOrigin = "";
+      lastAutoMeaning = "";
+      lastAutoRu = "";
+      lastAutoHe = "";
+      document.getElementById("significance").value = "";
+      document.getElementById("meta-origin").value = "";
+      document.getElementById("meta-meaning").value = "";
+      document.getElementById("form-ru").value = "";
+      document.getElementById("form-he").value = "";
+      const hint = document.getElementById("meta-hint");
+      if (hint) { hint.textContent = ""; hint.hidden = true; }
       document.querySelectorAll("[data-loc][data-field]").forEach((el) => { el.value = ""; });
+    }
+
+    function syncHiddenLocalesFromFlat() {
+      const spelling = document.getElementById("spelling").value.trim();
+      const origin = document.getElementById("meta-origin").value.trim();
+      const meaning = document.getElementById("meta-meaning").value.trim();
+      const ru = document.getElementById("form-ru").value.trim();
+      const he = document.getElementById("form-he").value.trim();
+      const set = (lang, field, val) => {
+        const el = document.querySelector(`[data-loc="${lang}"][data-field="${field}"]`);
+        if (el) el.value = val;
+      };
+      set("en", "pronunciation", spelling);
+      set("en", "origin", origin);
+      set("en", "meaning", meaning);
+      set("ru", "pronunciation", ru);
+      set("ru", "origin", origin);
+      set("ru", "meaning", meaning);
+      set("he", "pronunciation", he);
+      set("he", "origin", origin);
+      set("he", "meaning", meaning);
     }
 
     function refreshLists() {
@@ -1037,11 +1471,183 @@
         state.kind = col.id;
         renderBoards();
         renderKindToggle();
+        fillGenColumnSelect();
         await refresh();
         const input = document.querySelector(`[data-rename="${col.id}"]`);
         if (input) { input.focus(); input.select(); }
       } catch (e) {
         alert(e.message || "Could not add column");
+      }
+    });
+
+    function fillGenColumnSelect() {
+      const sel = document.getElementById("gen-column");
+      if (!sel) return;
+      const prev = sel.value || state.kind;
+      sel.innerHTML = state.columns.map((c) =>
+        `<option value="${c.id}">${escapeHtml(colLabel(c))}</option>`
+      ).join("");
+      if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+      else if (state.kind) sel.value = state.kind;
+    }
+
+    function renderGenRegions(regions) {
+      const preferred = ["ru", "he", "en", "ar", "fr", "de", "intl"];
+      const byId = Object.fromEntries((regions || []).map((r) => [r.id, r]));
+      const primary = preferred.filter((id) => byId[id]).map((id) => byId[id]);
+      const more = (regions || [])
+        .filter((r) => !preferred.includes(r.id))
+        .sort((a, b) => a.id.localeCompare(b.id));
+
+      function chip(r) {
+        const count = r.count >= 1000 ? `${Math.round(r.count / 1000)}k` : String(r.count);
+        return `<button type="button" data-gen-region="${escapeHtml(r.id)}" class="${state.genRegions.has(r.id) ? "active" : ""}" title="${escapeHtml(r.id)} · ${r.count}">${escapeHtml(r.id)} <span class="hint">${escapeHtml(count)}</span></button>`;
+      }
+
+      const root = document.getElementById("gen-regions");
+      const moreRoot = document.getElementById("gen-regions-more");
+      const moreWrap = document.getElementById("gen-more-regions");
+      root.innerHTML = primary.map(chip).join("");
+      if (moreRoot) moreRoot.innerHTML = more.map(chip).join("");
+      if (moreWrap) moreWrap.hidden = more.length === 0;
+
+      document.querySelectorAll("#gen-regions [data-gen-region], #gen-regions-more [data-gen-region]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.genRegion;
+          if (state.genRegions.has(id)) state.genRegions.delete(id);
+          else state.genRegions.add(id);
+          btn.classList.toggle("active", state.genRegions.has(id));
+        });
+      });
+    }
+
+    async function openGenerator() {
+      const dlg = document.getElementById("gen-dialog");
+      const err = document.getElementById("gen-error");
+      StorkUI.clearError(err);
+      fillGenColumnSelect();
+      try {
+        const meta = await api("/api/generator/meta");
+        renderGenRegions(meta.regions || []);
+      } catch (e) {
+        StorkUI.showError(err, e.message || "Could not load generator");
+      }
+      if (!dlg.open) dlg.showModal();
+    }
+
+    document.getElementById("open-generator").addEventListener("click", () => openGenerator());
+    document.getElementById("gen-close").addEventListener("click", () => {
+      document.getElementById("gen-dialog").close();
+    });
+    document.getElementById("open-ideas").addEventListener("click", () => {
+      const dlg = document.getElementById("ideas-dialog");
+      const err = document.getElementById("ideas-error");
+      const ok = document.getElementById("ideas-ok");
+      StorkUI.clearError(err);
+      ok.classList.add("hidden");
+      ok.textContent = "";
+      const who = (document.getElementById("who").textContent || "").trim();
+      const fromEl = document.getElementById("idea-from");
+      if (fromEl && !fromEl.value.trim() && who) fromEl.value = who;
+      if (!dlg.open) dlg.showModal();
+    });
+    document.getElementById("ideas-close").addEventListener("click", () => {
+      document.getElementById("ideas-dialog").close();
+    });
+    document.getElementById("ideas-dialog").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) e.currentTarget.close();
+    });
+    document.getElementById("ideas-send").addEventListener("click", async () => {
+      const err = document.getElementById("ideas-error");
+      const ok = document.getElementById("ideas-ok");
+      StorkUI.clearError(err);
+      ok.classList.add("hidden");
+      const idea = document.getElementById("idea-text").value.trim();
+      const fromName = document.getElementById("idea-from").value.trim();
+      if (idea.length < 3) {
+        StorkUI.showError(err, "Write a short idea (a few words is fine)");
+        return;
+      }
+      try {
+        const res = await api("/api/ideas", {
+          method: "POST",
+          body: JSON.stringify({ idea, from_name: fromName }),
+        });
+        if (res.sent) {
+          ok.textContent = "Sent — thanks! It went to Ilia’s inbox.";
+          ok.classList.remove("hidden");
+          document.getElementById("idea-text").value = "";
+        } else if (res.mailto) {
+          ok.textContent = "Opening your email app to send…";
+
+          ok.classList.remove("hidden");
+          window.location.href = res.mailto;
+        } else {
+          StorkUI.showError(err, "Could not send — try again");
+        }
+      } catch (e) {
+        StorkUI.showError(err, e.message || "Could not send idea");
+      }
+    });
+    document.getElementById("gen-dialog").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) e.currentTarget.close();
+    });
+    document.getElementById("gen-modes").querySelectorAll("[data-gen-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.genMode = btn.dataset.genMode;
+        document.getElementById("gen-modes").querySelectorAll("[data-gen-mode]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.genMode === state.genMode);
+        });
+      });
+    });
+    document.getElementById("gen-spin").addEventListener("click", async () => {
+      const err = document.getElementById("gen-error");
+      StorkUI.clearError(err);
+      const lengthRaw = document.getElementById("gen-length").value.trim();
+      const body = {
+        mode: state.genMode,
+        regions: [...state.genRegions],
+        contains: document.getElementById("gen-contains").value.trim(),
+        starts_with: document.getElementById("gen-starts").value.trim(),
+        ends_with: document.getElementById("gen-ends").value.trim(),
+      };
+      if (lengthRaw) body.length = Number(lengthRaw);
+      const gender = document.getElementById("gen-gender").value;
+      if (gender) body.gender = gender;
+      try {
+        const res = await api("/api/generator/spin", { method: "POST", body: JSON.stringify(body) });
+        state.genLast = res;
+        document.getElementById("gen-result").classList.remove("hidden");
+        document.getElementById("gen-spelling").textContent = res.spelling;
+        document.getElementById("gen-hint").textContent =
+          `${res.source_hint || res.mode} · pool ${res.pool_size || "?"}`;
+        document.getElementById("gen-add").disabled = !!state.readonly;
+      } catch (e) {
+        state.genLast = null;
+        document.getElementById("gen-add").disabled = true;
+        StorkUI.showError(err, e.message || "Spin failed");
+      }
+    });
+    document.getElementById("gen-add").addEventListener("click", async () => {
+      const err = document.getElementById("gen-error");
+      StorkUI.clearError(err);
+      if (!state.genLast || !state.genLast.spelling) return;
+      const kind = document.getElementById("gen-column").value || state.kind;
+      try {
+        await api("/api/names", {
+          method: "POST",
+          body: JSON.stringify({
+            kind,
+            spelling: state.genLast.spelling,
+            significance: "From name generator",
+          }),
+        });
+        document.getElementById("gen-dialog").close();
+        state.kind = kind;
+        renderKindToggle();
+        await refresh();
+      } catch (e) {
+        StorkUI.showError(err, e.message || "Could not add name");
       }
     });
 
@@ -1114,6 +1720,65 @@
       }
     });
 
+    let lastAutoNicks = "";
+    let lastAutoOrigin = "";
+    let lastAutoMeaning = "";
+    let lastAutoRu = "";
+    let lastAutoHe = "";
+    async function maybeLookupMeta() {
+      const spellingEl = document.getElementById("spelling");
+      const nickEl = document.getElementById("nicknames");
+      if (!spellingEl || !nickEl || state.readonly) return;
+      const spelling = spellingEl.value.trim();
+      if (!spelling) return;
+      const originEl = document.getElementById("meta-origin");
+      const meaningEl = document.getElementById("meta-meaning");
+      const ruEl = document.getElementById("form-ru");
+      const heEl = document.getElementById("form-he");
+      const hint = document.getElementById("meta-hint");
+      try {
+        const res = await api(`/api/names/lookup?spelling=${encodeURIComponent(spelling)}`);
+        const nickText = (res.nicknames_text || "").trim();
+        const currentNicks = nickEl.value.trim();
+        if (!currentNicks || currentNicks === lastAutoNicks) {
+          lastAutoNicks = nickText;
+          nickEl.value = nickText;
+        }
+        const fillIfAuto = (el, autoKey, next) => {
+          if (!el) return;
+          const cur = el.value.trim();
+          if (cur && cur !== autoKey) return;
+          el.value = next || "";
+        };
+        fillIfAuto(originEl, lastAutoOrigin, res.origin);
+        lastAutoOrigin = (res.origin || "").trim();
+        fillIfAuto(meaningEl, lastAutoMeaning, res.meaning);
+        lastAutoMeaning = (res.meaning || "").trim();
+        fillIfAuto(ruEl, lastAutoRu, res.form_ru);
+        lastAutoRu = (res.form_ru || "").trim();
+        fillIfAuto(heEl, lastAutoHe, res.form_he);
+        lastAutoHe = (res.form_he || "").trim();
+        if (hint) {
+          if (res.source === "curated" && (res.meaning || res.origin)) {
+            hint.textContent = "Filled origin/meaning from our name notes — edit under More details if you disagree.";
+            hint.hidden = false;
+          } else if (res.in_corpus && res.origin) {
+            hint.textContent = `Known name (${res.origin}). Meaning left blank unless we have notes — add under More details if you want.`;
+            hint.hidden = false;
+          } else if (spelling) {
+            hint.textContent = "New or uncommon spelling — origin/meaning stay blank for you to fill if you care.";
+            hint.hidden = false;
+          } else {
+            hint.hidden = true;
+          }
+        }
+        syncHiddenLocalesFromFlat();
+      } catch (_) {
+        /* ignore lookup failures */
+      }
+    }
+    document.getElementById("spelling").addEventListener("blur", () => { maybeLookupMeta(); });
+
     document.getElementById("add").addEventListener("click", async () => {
       const err = document.getElementById("add-error");
       const spellingEl = document.getElementById("spelling");
@@ -1121,17 +1786,24 @@
       spellingEl.removeAttribute("aria-invalid");
       const spelling = spellingEl.value.trim();
       if (!spelling) {
-        StorkUI.showError(err, "Enter a name spelling");
+        StorkUI.showError(err, "Enter a baby name");
         spellingEl.setAttribute("aria-invalid", "true");
         spellingEl.focus();
         return;
       }
+      syncHiddenLocalesFromFlat();
       try {
         await api("/api/names", {
           method: "POST",
           body: JSON.stringify({
             kind: state.kind,
             spelling,
+            nicknames: document.getElementById("nicknames").value.trim(),
+            significance: document.getElementById("significance").value.trim(),
+            origin: document.getElementById("meta-origin").value.trim(),
+            meaning: document.getElementById("meta-meaning").value.trim(),
+            form_ru: document.getElementById("form-ru").value.trim(),
+            form_he: document.getElementById("form-he").value.trim(),
             locales: localePayload(),
           }),
         });
@@ -1160,7 +1832,7 @@
           document.getElementById("landing").classList.add("hidden");
           document.getElementById("gate").classList.remove("hidden");
           document.getElementById("gate-hint").textContent =
-            `${info.title} — enter the name others will see on your votes.`;
+            `${info.title} — pick a display name others will see on your votes (not a baby name).`;
           return;
         } catch (_) {
           // fall through to landing
@@ -1173,7 +1845,7 @@
         try {
           const info = await api(`/api/boards/${encodeURIComponent(boardId)}`);
           document.getElementById("gate-hint").textContent =
-            `${info.title} — enter the name others will see on your votes.`;
+            `${info.title} — pick a display name others will see on your votes (not a baby name).`;
           state.boardUrl = info.url;
         } catch (_) {
           document.getElementById("gate-hint").textContent = "Board not found.";

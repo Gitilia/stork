@@ -16,10 +16,9 @@ def test_health(client: TestClient) -> None:
     assert res.json()["ok"] is True
 
 
-def test_logos_gallery(client: TestClient) -> None:
-    res = client.get("/logos")
-    assert res.status_code == 200
-    assert b"Pick a Stork mark" in res.content
+def test_logos_gallery_gone(client: TestClient) -> None:
+    assert client.get("/logos").status_code == 404
+    assert client.get("/static/logos.html").status_code == 404
 
 
 def test_home_is_paper_board(client: TestClient) -> None:
@@ -273,6 +272,19 @@ def test_duplicate_name_rejected(authed: TestClient) -> None:
     assert authed.post("/api/names", json={"kind": "c1", "spelling": "maya"}).status_code == 400
 
 
+def test_names_lookup_and_autofill(authed: TestClient) -> None:
+    look = authed.get("/api/names/lookup", params={"spelling": "Rivka"})
+    assert look.status_code == 200
+    body = look.json()
+    assert body["source"] == "curated"
+    assert body["locales"]["he"]["pronunciation"] == "רבקה"
+    created = authed.post("/api/names", json={"kind": "c1", "spelling": "Rivka"}).json()
+    assert created["locales"]["en"]["origin"] == "Hebrew"
+    assert created["locales"]["ru"]["origin"] == "иврит"
+    assert "bind" in created["locales"]["en"]["meaning"].casefold() or "join" in created["locales"]["en"]["meaning"].casefold()
+    assert created["nicknames"]  # nicknames autofill still runs
+
+
 def test_patch_locales(authed: TestClient) -> None:
     created = authed.post("/api/names", json={"kind": "c1", "spelling": "Eden"}).json()
     patched = authed.patch(
@@ -281,17 +293,103 @@ def test_patch_locales(authed: TestClient) -> None:
     )
     assert patched.status_code == 200
     assert patched.json()["locales"]["ru"]["meaning"] == "рай"
-    assert patched.json()["locales"]["en"]["pronunciation"] == ""
+    assert patched.json()["locales"]["en"]["pronunciation"] == "Eden"
+
+
+def test_significance_on_add_and_patch(authed: TestClient) -> None:
+    created = authed.post(
+        "/api/names",
+        json={
+            "kind": "c1",
+            "spelling": "Levi",
+            "significance": "Grandfather’s Hebrew name",
+        },
+    ).json()
+    assert created["significance"] == "Grandfather’s Hebrew name"
+    patched = authed.patch(
+        f"/api/names/{created['id']}",
+        json={"significance": "Named after Ilia’s grandfather"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["significance"] == "Named after Ilia’s grandfather"
+    listed = authed.get("/api/names?kind=c1").json()["items"]
+    levi = next(n for n in listed if n["spelling"] == "Levi")
+    assert levi["significance"] == "Named after Ilia’s grandfather"
+
+
+def test_nicknames_auto_suggest_and_patch(authed: TestClient) -> None:
+    created = authed.post("/api/names", json={"kind": "c1", "spelling": "Suzy"}).json()
+    assert "Su" in created["nicknames"]
+    suggest = authed.get("/api/nicknames/suggest", params={"spelling": "Roza"})
+    assert suggest.status_code == 200
+    assert "Ro" in suggest.json()["text"]
+    patched = authed.patch(
+        f"/api/names/{created['id']}",
+        json={"nicknames": "Zu / Zuzu"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["nicknames"] == "Zu, Zuzu"
+
+
+def test_submit_idea_mailto_fallback(authed: TestClient, monkeypatch) -> None:
+    monkeypatch.delenv("STORK_SMTP_HOST", raising=False)
+    monkeypatch.delenv("STORK_SMTP_USER", raising=False)
+    monkeypatch.delenv("STORK_SMTP_PASSWORD", raising=False)
+    monkeypatch.setenv("STORK_IDEAS_TO", "idobkin@gmail.com")
+    res = authed.post("/api/ideas", json={"idea": "Make columns sticky on scroll", "from_name": "Ira"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["sent"] is False
+    assert body["via"] == "mailto"
+    assert "mailto:idobkin@gmail.com" in body["mailto"]
+
+
+def test_move_name_between_columns(authed: TestClient) -> None:
+    assert authed.post("/api/columns").status_code == 200
+    created = authed.post("/api/names", json={"kind": "c1", "spelling": "Noa"}).json()
+    name_id = created["id"]
+    moved = authed.post(f"/api/names/{name_id}/move", json={"kind": "c2"})
+    assert moved.status_code == 200
+    assert moved.json()["kind"] == "c2"
+    assert authed.get("/api/names?kind=c1").json()["items"] == []
+    assert [n["spelling"] for n in authed.get("/api/names?kind=c2").json()["items"]] == ["Noa"]
+    back = authed.post(f"/api/names/{name_id}/move", json={"kind": "c1"})
+    assert back.status_code == 200
+    assert back.json()["kind"] == "c1"
+
+
+def test_move_name_duplicate_conflict(authed: TestClient) -> None:
+    assert authed.post("/api/columns").status_code == 200
+    a = authed.post("/api/names", json={"kind": "c1", "spelling": "Maya"}).json()
+    assert authed.post("/api/names", json={"kind": "c2", "spelling": "Maya"}).status_code == 200
+    conflict = authed.post(f"/api/names/{a['id']}/move", json={"kind": "c2"})
+    assert conflict.status_code == 400
+    assert "already exists" in conflict.json()["detail"].lower()
+
+
+def test_generator_meta_and_spin(authed: TestClient) -> None:
+    meta = authed.get("/api/generator/meta")
+    assert meta.status_code == 200
+    assert meta.json()["total"] > 100
+    spun = authed.post(
+        "/api/generator/spin",
+        json={"mode": "draw", "regions": ["ru"], "length": 4, "contains": "z"},
+    )
+    assert spun.status_code == 200
+    body = spun.json()
+    assert len([c for c in body["spelling"] if c.isalpha()]) == 4
+    assert "z" in body["spelling"].casefold()
+    remix = authed.post("/api/generator/spin", json={"mode": "remix", "regions": ["en"], "min_length": 3})
+    assert remix.status_code == 200
+    assert remix.json()["spelling"]
 
 
 def test_admin_delete_name(authed: TestClient) -> None:
     created = authed.post("/api/names", json={"kind": "c1", "spelling": "Temp"}).json()
     assert authed.delete(f"/api/names/{created['id']}").status_code == 403
     assert (
-        authed.delete(
-            f"/api/names/{created['id']}", headers={"X-Stork-Admin": "test-admin-token"}
-        ).status_code
-        == 200
+        authed.delete(f"/api/names/{created['id']}", headers={"X-Stork-Admin": "test-admin-token"}).status_code == 200
     )
 
 
@@ -326,10 +424,7 @@ def test_readonly_board_blocks_mutations(tmp_path, monkeypatch) -> None:
                 "/api/session",
                 json={"board_id": board_id, "display_name": "Visitor"},
             )
-            assert (
-                client2.post("/api/names", json={"kind": "c1", "spelling": "X"}).status_code
-                == 403
-            )
+            assert client2.post("/api/names", json={"kind": "c1", "spelling": "X"}).status_code == 403
             assert client2.get("/api/names?kind=c1").status_code == 200
         app_mod.store.close()
     # close first store if still open
@@ -359,4 +454,38 @@ def test_rate_limit_create_board(tmp_path, monkeypatch) -> None:
         third = client.post("/api/boards", json={"title": "Three"})
         assert third.status_code == 429
         assert "Retry-After" in third.headers
+    app_mod.store.close()
+
+
+def test_openapi_disabled(client: TestClient) -> None:
+    assert client.get("/openapi.json").status_code == 404
+    assert client.get("/docs").status_code == 404
+
+
+def test_rate_limit_vote_and_generator(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
+    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
+    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
+
+    import stork.app as app_mod
+    import stork.rate_limit as rl
+
+    importlib.reload(rl)
+    importlib.reload(app_mod)
+    app_mod.limiter.reset()
+    app_mod.limiter.configure("vote", 2, 3600)
+    app_mod.limiter.configure("generator", 1, 3600)
+    with TestClient(app_mod.app) as client:
+        board = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
+        client.post("/api/session", json={"board_id": board["id"], "display_name": "Lim"})
+        name = client.post("/api/names", json={"kind": "c1", "spelling": "RateLim"}).json()
+        assert client.post(f"/api/names/{name['id']}/vote", json={"value": 1}).status_code == 200
+        assert client.post(f"/api/names/{name['id']}/vote", json={"value": 0}).status_code == 200
+        blocked = client.post(f"/api/names/{name['id']}/vote", json={"value": 1})
+        assert blocked.status_code == 429
+        spin1 = client.post("/api/generator/spin", json={"mode": "draw", "regions": ["en"]})
+        assert spin1.status_code in (200, 400)  # 400 if corpus empty in test env
+        spin2 = client.post("/api/generator/spin", json={"mode": "draw", "regions": ["en"]})
+        assert spin2.status_code == 429
     app_mod.store.close()
