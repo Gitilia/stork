@@ -13,8 +13,14 @@ PRIVATE=true
 
 GITEA="https://git.levkin.ca"
 OWNER="ilia"
+GITEA_ENV="$HOME/.config/hermes/gitea.env"
+if [[ ! -f "$GITEA_ENV" ]]; then
+  echo "ERROR: missing ${GITEA_ENV} (expected GITEA_TOKEN)." >&2
+  exit 1
+fi
 # shellcheck disable=SC1090
-source "$HOME/.config/hermes/gitea.env"   # provides GITEA_TOKEN
+source "$GITEA_ENV"   # provides GITEA_TOKEN
+: "${GITEA_TOKEN:?GITEA_TOKEN must be set in ${GITEA_ENV}}"
 
 api() {
   local method="$1" path="$2" body="${3:-}"
@@ -41,7 +47,18 @@ api PATCH "/repos/${OWNER}/${NAME}" '{"default_delete_branch_after_merge": true}
 
 echo "Pushing main..."
 git remote add origin "${GITEA}/${OWNER}/${NAME}.git" 2>/dev/null || true
-git push "https://${OWNER}:${GITEA_TOKEN}@git.levkin.ca/${OWNER}/${NAME}.git" main
+ASKPASS="$(mktemp)"
+trap 'rm -f "${ASKPASS}"' EXIT
+chmod 700 "${ASKPASS}"
+cat >"${ASKPASS}" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  *Username*) printf '%s\n' "${GITEA_USER}" ;;
+  *) printf '%s\n' "${GITEA_TOKEN}" ;;
+esac
+EOF
+GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="${ASKPASS}" GITEA_USER="${OWNER}" GITEA_TOKEN="${GITEA_TOKEN}" \
+  git push origin main
 
 echo "Adding branch protection (required contexts: ${CONTEXTS})..."
 api POST "/repos/${OWNER}/${NAME}/branch_protections" \
