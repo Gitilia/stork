@@ -2,33 +2,40 @@
 
 from __future__ import annotations
 
-import importlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from stork.app import create_app
+from stork.effects import FakeClock, FakeEnv, FakeSmtpTransport
+
+
+def make_test_env(tmp_path: Path, **overrides: str) -> FakeEnv:
+    values = {
+        "STORK_DATA": str(tmp_path / "data"),
+        "STORK_INVITE_TOKEN": "test-invite-token",
+        "STORK_ADMIN_TOKEN": "test-admin-token",
+        "STORK_COOKIE_SECURE": "false",
+        "STORK_IDEAS_TO": "idobkin@gmail.com",
+    }
+    values.update(overrides)
+    return FakeEnv(values)
+
 
 @pytest.fixture()
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
-    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
-    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
-    monkeypatch.delenv("STORK_READONLY_BOARD_IDS", raising=False)
-    monkeypatch.delenv("STORK_RL_BOARDS_PER_HOUR", raising=False)
-    monkeypatch.delenv("STORK_MAX_UPLOAD_BYTES", raising=False)
-    monkeypatch.delenv("STORK_ORPHAN_BOARD_HOURS", raising=False)
-
-    import stork.app as app_mod
-    import stork.rate_limit as rl_mod
-
-    importlib.reload(rl_mod)
-    importlib.reload(app_mod)
-    app_mod.limiter.reset()
-    with TestClient(app_mod.app) as test_client:
-        yield test_client
-    app_mod.store.close()
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    app = create_app(
+        env=make_test_env(tmp_path),
+        clock=FakeClock(),
+        smtp=FakeSmtpTransport(),
+    )
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.state.store.close()
 
 
 @pytest.fixture()

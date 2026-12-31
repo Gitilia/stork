@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import os
 import threading
-import time
 from collections import defaultdict, deque
 
+from stork.effects import DEFAULT_CLOCK, DEFAULT_ENV, Clock, Env
 
-def _env_int(name: str, default: int) -> int:
-    raw = os.environ.get(name, "").strip()
+
+def _env_int(name: str, default: int, *, env: Env = DEFAULT_ENV) -> int:
+    raw = env.get(name, "").strip()
     if not raw:
         return default
     try:
@@ -18,23 +18,33 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-# action -> (max_hits, window_seconds)
-DEFAULTS: dict[str, tuple[int, int]] = {
-    "create_board": (_env_int("STORK_RL_BOARDS_PER_HOUR", 5), 3600),
-    "session": (_env_int("STORK_RL_SESSIONS_PER_HOUR", 60), 3600),
-    "upload": (_env_int("STORK_RL_UPLOADS_PER_HOUR", 30), 3600),
-    "idea": (_env_int("STORK_RL_IDEAS_PER_HOUR", 10), 3600),
-    "generator": (_env_int("STORK_RL_GENERATOR_PER_HOUR", 60), 3600),
-    "vote": (_env_int("STORK_RL_VOTES_PER_HOUR", 120), 3600),
-}
+def default_limits(*, env: Env = DEFAULT_ENV) -> dict[str, tuple[int, int]]:
+    # action -> (max_hits, window_seconds)
+    return {
+        "create_board": (_env_int("STORK_RL_BOARDS_PER_HOUR", 5, env=env), 3600),
+        "session": (_env_int("STORK_RL_SESSIONS_PER_HOUR", 60, env=env), 3600),
+        "upload": (_env_int("STORK_RL_UPLOADS_PER_HOUR", 30, env=env), 3600),
+        "idea": (_env_int("STORK_RL_IDEAS_PER_HOUR", 10, env=env), 3600),
+        "generator": (_env_int("STORK_RL_GENERATOR_PER_HOUR", 60, env=env), 3600),
+        "vote": (_env_int("STORK_RL_VOTES_PER_HOUR", 120, env=env), 3600),
+    }
+
+
+DEFAULTS: dict[str, tuple[int, int]] = default_limits()
 
 
 class RateLimiter:
-    def __init__(self, limits: dict[str, tuple[int, int]] | None = None) -> None:
-        self._limits = dict(limits or DEFAULTS)
+    def __init__(
+        self,
+        limits: dict[str, tuple[int, int]] | None = None,
+        *,
+        env: Env = DEFAULT_ENV,
+        clock: Clock = DEFAULT_CLOCK,
+    ) -> None:
+        self._limits = dict(limits if limits is not None else default_limits(env=env))
         self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
-        self._now = time.monotonic
+        self._now = clock.monotonic
 
     def set_clock(self, fn) -> None:
         self._now = fn

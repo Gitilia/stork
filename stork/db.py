@@ -6,9 +6,10 @@ import json
 import secrets
 import sqlite3
 import threading
-import time
 from pathlib import Path
 from typing import Any
+
+from stork.effects import DEFAULT_CLOCK, Clock
 
 LANGS = ("en", "ru", "he")
 MAX_COLUMNS = 4
@@ -84,11 +85,19 @@ CREATE INDEX IF NOT EXISTS idx_votes_name ON votes(name_id);
 
 
 class Store:
-    def __init__(self, path: Path, bootstrap_invite: str = "", bootstrap_title: str = "Family") -> None:
+    def __init__(
+        self,
+        path: Path,
+        bootstrap_invite: str = "",
+        bootstrap_title: str = "Family",
+        *,
+        clock: Clock = DEFAULT_CLOCK,
+    ) -> None:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.audio_dir = self.path.parent / "recordings"
         self.audio_dir.mkdir(parents=True, exist_ok=True)
+        self._clock = clock
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -182,7 +191,7 @@ class Store:
                 label = LEGACY_LABELS.get(old, "First" if i == 0 else "")
                 self._conn.execute(
                     "INSERT INTO board_columns (id, label, position, created_at) VALUES (?, ?, ?, ?)",
-                    (new_id, label, i, time.time()),
+                    (new_id, label, i, self._clock.now()),
                 )
                 if old != new_id:
                     self._conn.execute("UPDATE names SET kind = ? WHERE kind = ?", (new_id, old))
@@ -216,7 +225,7 @@ class Store:
                 ).fetchone()["id"]
                 self._conn.execute(
                     "INSERT INTO board_columns (board_id, id, label, position, created_at) VALUES (?, 'c1', 'First', 0, ?)",
-                    (board_id, time.time()),
+                    (board_id, self._clock.now()),
                 )
             elif bootstrap_invite:
                 # Keep env invite mapped to a board (create if missing)
@@ -241,7 +250,7 @@ class Store:
                         ).fetchone():
                             self._conn.execute(
                                 "INSERT INTO board_columns (board_id, id, label, position, created_at) VALUES (?, 'c1', 'First', 0, ?)",
-                                (board_id, time.time()),
+                                (board_id, self._clock.now()),
                             )
             return
 
@@ -249,7 +258,7 @@ class Store:
         board_id = "b_" + secrets.token_urlsafe(8)
         self._conn.execute(
             "INSERT OR IGNORE INTO boards (id, title, invite_token, created_at) VALUES (?, ?, ?, ?)",
-            (board_id, bootstrap_title, invite, time.time()),
+            (board_id, bootstrap_title, invite, self._clock.now()),
         )
         # If ignore hit (token clash), fetch existing
         row = self._conn.execute("SELECT id FROM boards WHERE invite_token = ?", (invite,)).fetchone()
@@ -295,7 +304,7 @@ class Store:
         if not self._conn.execute("SELECT 1 FROM board_columns WHERE board_id = ?", (board_id,)).fetchone():
             self._conn.execute(
                 "INSERT INTO board_columns (board_id, id, label, position, created_at) VALUES (?, 'c1', 'First', 0, ?)",
-                (board_id, time.time()),
+                (board_id, self._clock.now()),
             )
 
     def _migrate_significance_column(self) -> None:
@@ -325,7 +334,7 @@ class Store:
 
     def _create_board_unlocked(self, title: str, invite_token: str) -> dict[str, Any]:
         board_id = "b_" + secrets.token_urlsafe(8)
-        now = time.time()
+        now = self._clock.now()
         self._conn.execute(
             "INSERT INTO boards (id, title, invite_token, created_at) VALUES (?, ?, ?, ?)",
             (board_id, title[:80], invite_token, now),
@@ -375,7 +384,7 @@ class Store:
             board = self._create_board_unlocked(title, token)
             self._conn.execute(
                 "INSERT INTO board_columns (board_id, id, label, position, created_at) VALUES (?, 'c1', 'First', 0, ?)",
-                (board["id"], time.time()),
+                (board["id"], self._clock.now()),
             )
             self._conn.commit()
             return {**board, "invite_token": token}
@@ -422,7 +431,7 @@ class Store:
     ) -> list[str]:
         """Delete boards with no names older than the cutoff (except protected ids)."""
         protect = set(protect_ids or ())
-        cutoff = time.time() - max(0.0, older_than_seconds)
+        cutoff = self._clock.now() - max(0.0, older_than_seconds)
         deleted: list[str] = []
         with self._lock:
             rows = self._conn.execute(
@@ -489,7 +498,7 @@ class Store:
             position = max((r["position"] for r in rows), default=-1) + 1
             self._conn.execute(
                 "INSERT INTO board_columns (board_id, id, label, position, created_at) VALUES (?, ?, ?, ?, ?)",
-                (board_id, new_id, label, position, time.time()),
+                (board_id, new_id, label, position, self._clock.now()),
             )
             self._conn.commit()
             row = self._conn.execute(
@@ -714,7 +723,7 @@ class Store:
         significance = (significance or "").strip()[:500]
         nicknames = nicknames_for_new_name(spelling, nicknames)
         locs = self._normalize_locales(locales)
-        now = time.time()
+        now = self._clock.now()
         with self._lock:
             if kind not in self._column_ids(board_id):
                 raise ValueError("unknown column")
@@ -865,7 +874,7 @@ class Store:
                       voter_name = excluded.voter_name,
                       created_at = excluded.created_at
                     """,
-                    (name_id, voter_key, voter_name, value, time.time()),
+                    (name_id, voter_key, voter_name, value, self._clock.now()),
                 )
             self._conn.commit()
         return self.get_name(name_id, voter_key=voter_key, board_id=board_id)
@@ -913,7 +922,7 @@ class Store:
                   recorded_by = excluded.recorded_by,
                   created_at = excluded.created_at
                 """,
-                (name_id, lang, rel, content_type, recorded_by, time.time()),
+                (name_id, lang, rel, content_type, recorded_by, self._clock.now()),
             )
             self._conn.commit()
         return self.get_name(name_id, board_id=board_id)
