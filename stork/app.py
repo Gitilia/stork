@@ -698,6 +698,21 @@ def create_app(
     return app_instance
 
 
-app = create_app()
-store: Store = app.state.store
-limiter: RateLimiter = app.state.limiter
+_default_app: FastAPI | None = None
+
+
+def _get_default_app() -> FastAPI:
+    global _default_app
+    if _default_app is None:
+        _default_app = create_app()
+    return _default_app
+
+
+def __getattr__(name: str) -> Any:
+    if name == "app":
+        return _get_default_app()
+    if name == "store":
+        return _get_default_app().state.store
+    if name == "limiter":
+        return _get_default_app().state.limiter
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
