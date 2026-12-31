@@ -2,56 +2,58 @@
 
 from __future__ import annotations
 
+from stork.effects import FakeEnv, FakeSmtpTransport
 from stork.mail import mailto_url, send_idea_email, smtp_configured
 
 
-def test_mailto_fallback_when_smtp_unset(monkeypatch) -> None:
-    monkeypatch.delenv("STORK_SMTP_HOST", raising=False)
-    monkeypatch.delenv("STORK_SMTP_USER", raising=False)
-    monkeypatch.delenv("STORK_SMTP_PASSWORD", raising=False)
-    monkeypatch.setenv("STORK_IDEAS_TO", "idobkin@gmail.com")
-    assert smtp_configured() is False
-    result = send_idea_email(idea="Add dark stickers", from_name="Ira", board_id="b_x")
+def test_mailto_fallback_when_smtp_unset() -> None:
+    env = FakeEnv({"STORK_IDEAS_TO": "idobkin@gmail.com"})
+    smtp = FakeSmtpTransport()
+
+    assert smtp_configured(env=env) is False
+    result = send_idea_email(
+        idea="Add dark stickers",
+        from_name="Ira",
+        board_id="b_x",
+        env=env,
+        smtp=smtp,
+    )
     assert result["sent"] is False
     assert result["via"] == "mailto"
     assert "mailto:idobkin@gmail.com" in str(result["mailto"])
     assert "Add%20dark%20stickers" in str(result["mailto"]) or "dark" in str(result["mailto"])
+    assert smtp.sent == []
 
 
-def test_smtp_send(monkeypatch) -> None:
-    monkeypatch.setenv("STORK_SMTP_HOST", "mail.levkine.ca")
-    monkeypatch.setenv("STORK_SMTP_PORT", "587")
-    monkeypatch.setenv("STORK_SMTP_USER", "alerts@levkine.ca")
-    monkeypatch.setenv("STORK_SMTP_PASSWORD", "secret")
-    monkeypatch.setenv("STORK_IDEAS_TO", "idobkin@gmail.com")
+def test_smtp_send() -> None:
+    env = FakeEnv(
+        {
+            "STORK_SMTP_HOST": "mail.levkine.ca",
+            "STORK_SMTP_PORT": "587",
+            "STORK_SMTP_USER": "alerts@levkine.ca",
+            "STORK_SMTP_PASSWORD": "secret",
+            "STORK_IDEAS_TO": "idobkin@gmail.com",
+        }
+    )
+    smtp = FakeSmtpTransport()
 
-    class FakeSMTP:
-        def __init__(self, *args, **kwargs) -> None:
-            self.sent = None
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args) -> None:
-            return None
-
-        def ehlo(self) -> None:
-            return None
-
-        def starttls(self, context=None) -> None:
-            return None
-
-        def login(self, user, password) -> None:
-            assert user == "alerts@levkine.ca"
-            assert password == "secret"
-
-        def send_message(self, msg) -> None:
-            self.sent = msg
-
-    monkeypatch.setattr("stork.mail.smtplib.SMTP", FakeSMTP)
-    result = send_idea_email(idea="Bigger help dialog", from_name="Ilia", board_url="https://stork.levkin.ca/b/x")
+    result = send_idea_email(
+        idea="Bigger help dialog",
+        from_name="Ilia",
+        board_url="https://stork.levkin.ca/b/x",
+        env=env,
+        smtp=smtp,
+    )
     assert result["sent"] is True
     assert result["via"] == "smtp"
+    assert len(smtp.sent) == 1
+    sent = smtp.sent[0]
+    assert sent.host == "mail.levkine.ca"
+    assert sent.port == 587
+    assert sent.user == "alerts@levkine.ca"
+    assert sent.password == "secret"
+    assert sent.msg["To"] == "idobkin@gmail.com"
+    assert "Bigger help dialog" in sent.msg.get_content()
 
 
 def test_mailto_url_encodes() -> None:

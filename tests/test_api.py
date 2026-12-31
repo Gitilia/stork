@@ -2,9 +2,25 @@
 
 from __future__ import annotations
 
-import importlib
+from pathlib import Path
 
 from fastapi.testclient import TestClient
+
+from stork.app import create_app
+from stork.effects import FakeClock, FakeEnv, FakeSmtpTransport
+
+
+def _test_env(tmp_path: Path, **overrides: str) -> FakeEnv:
+    values = {
+        "STORK_DATA": str(tmp_path / "data"),
+        "STORK_INVITE_TOKEN": "test-invite-token",
+        "STORK_ADMIN_TOKEN": "test-admin-token",
+        "STORK_COOKIE_SECURE": "false",
+        "STORK_IDEAS_TO": "idobkin@gmail.com",
+    }
+    values.update(overrides)
+    return FakeEnv(values)
+
 
 # Minimal EBML/WebM header so upload sniffing accepts the fixture.
 WEBM_BYTES = b"\x1a\x45\xdf\xa3" + b"\x00" * 32
@@ -133,63 +149,47 @@ def test_recording_rejects_bad_magic(authed: TestClient) -> None:
     assert up.status_code == 400
 
 
-def test_recording_rejects_oversized(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
-    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
-    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
-    monkeypatch.setenv("STORK_MAX_UPLOAD_BYTES", "40")
-
-    import stork.app as app_mod
-    import stork.rate_limit as rl
-
-    importlib.reload(rl)
-    importlib.reload(app_mod)
-    app_mod.limiter.reset()
-    with TestClient(app_mod.app) as client:
-        board = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
-        client.post("/api/session", json={"board_id": board["id"], "display_name": "Ilia"})
-        name = client.post("/api/names", json={"kind": "c1", "spelling": "Big"}).json()
-        huge = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
-        up = client.post(
-            f"/api/names/{name['id']}/recording/en",
-            files={"file": ("voice.webm", huge, "audio/webm")},
-        )
-        assert up.status_code == 413
-    app_mod.store.close()
-
-
-def test_orphan_empty_boards_gc(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
-    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
-    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
-    monkeypatch.setenv("STORK_ORPHAN_BOARD_HOURS", "1")
-
-    import time
-
-    import stork.app as app_mod
-    import stork.rate_limit as rl
-
-    importlib.reload(rl)
-    importlib.reload(app_mod)
-    app_mod.limiter.reset()
-    with TestClient(app_mod.app) as client:
-        family = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
-        orphan = client.post("/api/boards", json={"title": "Abandoned"}).json()
-        orphan_id = orphan["id"]
-        # Backdate orphan so it is past the 1h cutoff.
-        with app_mod.store._lock:
-            app_mod.store._conn.execute(
-                "UPDATE boards SET created_at = ? WHERE id = ?",
-                (time.time() - 7200, orphan_id),
+def test_recording_rejects_oversized(tmp_path: Path) -> None:
+    app = create_app(
+        env=_test_env(tmp_path, STORK_MAX_UPLOAD_BYTES="40"),
+        clock=FakeClock(),
+        smtp=FakeSmtpTransport(),
+    )
+    try:
+        with TestClient(app) as client:
+            board = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
+            client.post("/api/session", json={"board_id": board["id"], "display_name": "Ilia"})
+            name = client.post("/api/names", json={"kind": "c1", "spelling": "Big"}).json()
+            huge = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+            up = client.post(
+                f"/api/names/{name['id']}/recording/en",
+                files={"file": ("voice.webm", huge, "audio/webm")},
             )
-            app_mod.store._conn.commit()
-        kept = client.post("/api/boards", json={"title": "Fresh"}).json()
-        assert client.get(f"/api/boards/{orphan_id}").status_code == 404
-        assert client.get(f"/api/boards/{kept['id']}").status_code == 200
-        assert client.get(f"/api/boards/{family['id']}").status_code == 200
-    app_mod.store.close()
+            assert up.status_code == 413
+    finally:
+        app.state.store.close()
+
+
+def test_orphan_empty_boards_gc(tmp_path: Path) -> None:
+    clock = FakeClock(1_700_000_000.0)
+    app = create_app(
+        env=_test_env(tmp_path, STORK_ORPHAN_BOARD_HOURS="1"),
+        clock=clock,
+        smtp=FakeSmtpTransport(),
+    )
+    try:
+        with TestClient(app) as client:
+            family = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
+            orphan = client.post("/api/boards", json={"title": "Abandoned"}).json()
+            orphan_id = orphan["id"]
+            # Advance the fake clock past the 1h cutoff without mutating SQL directly.
+            clock.advance(7200)
+            kept = client.post("/api/boards", json={"title": "Fresh"}).json()
+            assert client.get(f"/api/boards/{orphan_id}").status_code == 404
+            assert client.get(f"/api/boards/{kept['id']}").status_code == 200
+            assert client.get(f"/api/boards/{family['id']}").status_code == 200
+    finally:
+        app.state.store.close()
 
 
 def test_classic_index_removed(client: TestClient) -> None:
@@ -331,11 +331,7 @@ def test_nicknames_auto_suggest_and_patch(authed: TestClient) -> None:
     assert patched.json()["nicknames"] == "Zu, Zuzu"
 
 
-def test_submit_idea_mailto_fallback(authed: TestClient, monkeypatch) -> None:
-    monkeypatch.delenv("STORK_SMTP_HOST", raising=False)
-    monkeypatch.delenv("STORK_SMTP_USER", raising=False)
-    monkeypatch.delenv("STORK_SMTP_PASSWORD", raising=False)
-    monkeypatch.setenv("STORK_IDEAS_TO", "idobkin@gmail.com")
+def test_submit_idea_mailto_fallback(authed: TestClient) -> None:
     res = authed.post("/api/ideas", json={"idea": "Make columns sticky on scroll", "from_name": "Ira"})
     assert res.status_code == 200
     body = res.json()
@@ -400,23 +396,26 @@ def test_legacy_invite_resolve(client: TestClient, family_board: dict) -> None:
     assert res.json()["readonly"] is False
 
 
-def test_readonly_board_blocks_mutations(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
-    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
-    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
-    monkeypatch.setenv("STORK_READONLY_BOARD_IDS", "")
+def test_readonly_board_blocks_mutations(tmp_path: Path) -> None:
+    app1 = create_app(
+        env=_test_env(tmp_path, STORK_READONLY_BOARD_IDS=""),
+        clock=FakeClock(),
+        smtp=FakeSmtpTransport(),
+    )
+    try:
+        with TestClient(app1) as client:
+            board = client.post("/api/boards", json={"title": "Demo"}).json()
+            board_id = board["id"]
+    finally:
+        app1.state.store.close()
 
-    import stork.app as app_mod
-
-    importlib.reload(app_mod)
-    with TestClient(app_mod.app) as client:
-        board = client.post("/api/boards", json={"title": "Demo"}).json()
-        board_id = board["id"]
-        # Reload with this board marked readonly
-        monkeypatch.setenv("STORK_READONLY_BOARD_IDS", board_id)
-        importlib.reload(app_mod)
-        with TestClient(app_mod.app) as client2:
+    app2 = create_app(
+        env=_test_env(tmp_path, STORK_READONLY_BOARD_IDS=board_id),
+        clock=FakeClock(),
+        smtp=FakeSmtpTransport(),
+    )
+    try:
+        with TestClient(app2) as client2:
             info = client2.get(f"/api/boards/{board_id}")
             assert info.status_code == 200
             assert info.json()["readonly"] is True
@@ -426,35 +425,29 @@ def test_readonly_board_blocks_mutations(tmp_path, monkeypatch) -> None:
             )
             assert client2.post("/api/names", json={"kind": "c1", "spelling": "X"}).status_code == 403
             assert client2.get("/api/names?kind=c1").status_code == 200
-        app_mod.store.close()
-    # close first store if still open
+    finally:
+        app2.state.store.close()
+
+
+def test_rate_limit_create_board(tmp_path: Path) -> None:
+    clock = FakeClock()
+    app = create_app(
+        env=_test_env(tmp_path, STORK_RL_BOARDS_PER_HOUR="2"),
+        clock=clock,
+        smtp=FakeSmtpTransport(),
+    )
     try:
-        app_mod.store.close()
-    except Exception:
-        pass
-
-
-def test_rate_limit_create_board(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
-    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
-    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
-    monkeypatch.setenv("STORK_RL_BOARDS_PER_HOUR", "2")
-
-    import stork.app as app_mod
-    import stork.rate_limit as rl
-
-    importlib.reload(rl)
-    importlib.reload(app_mod)
-    app_mod.limiter.reset()
-    app_mod.limiter.configure("create_board", 2, 3600)
-    with TestClient(app_mod.app) as client:
-        assert client.post("/api/boards", json={"title": "One"}).status_code == 200
-        assert client.post("/api/boards", json={"title": "Two"}).status_code == 200
-        third = client.post("/api/boards", json={"title": "Three"})
-        assert third.status_code == 429
-        assert "Retry-After" in third.headers
-    app_mod.store.close()
+        with TestClient(app) as client:
+            assert client.post("/api/boards", json={"title": "One"}).status_code == 200
+            assert client.post("/api/boards", json={"title": "Two"}).status_code == 200
+            third = client.post("/api/boards", json={"title": "Three"})
+            assert third.status_code == 429
+            assert "Retry-After" in third.headers
+            # Advancing the fake clock past the 1h window restores quota.
+            clock.advance(3601)
+            assert client.post("/api/boards", json={"title": "Four"}).status_code == 200
+    finally:
+        app.state.store.close()
 
 
 def test_openapi_disabled(client: TestClient) -> None:
@@ -462,30 +455,28 @@ def test_openapi_disabled(client: TestClient) -> None:
     assert client.get("/docs").status_code == 404
 
 
-def test_rate_limit_vote_and_generator(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("STORK_DATA", str(tmp_path / "data"))
-    monkeypatch.setenv("STORK_INVITE_TOKEN", "test-invite-token")
-    monkeypatch.setenv("STORK_ADMIN_TOKEN", "test-admin-token")
-    monkeypatch.setenv("STORK_COOKIE_SECURE", "false")
-
-    import stork.app as app_mod
-    import stork.rate_limit as rl
-
-    importlib.reload(rl)
-    importlib.reload(app_mod)
-    app_mod.limiter.reset()
-    app_mod.limiter.configure("vote", 2, 3600)
-    app_mod.limiter.configure("generator", 1, 3600)
-    with TestClient(app_mod.app) as client:
-        board = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
-        client.post("/api/session", json={"board_id": board["id"], "display_name": "Lim"})
-        name = client.post("/api/names", json={"kind": "c1", "spelling": "RateLim"}).json()
-        assert client.post(f"/api/names/{name['id']}/vote", json={"value": 1}).status_code == 200
-        assert client.post(f"/api/names/{name['id']}/vote", json={"value": 0}).status_code == 200
-        blocked = client.post(f"/api/names/{name['id']}/vote", json={"value": 1})
-        assert blocked.status_code == 429
-        spin1 = client.post("/api/generator/spin", json={"mode": "draw", "regions": ["en"]})
-        assert spin1.status_code in (200, 400)  # 400 if corpus empty in test env
-        spin2 = client.post("/api/generator/spin", json={"mode": "draw", "regions": ["en"]})
-        assert spin2.status_code == 429
-    app_mod.store.close()
+def test_rate_limit_vote_and_generator(tmp_path: Path) -> None:
+    app = create_app(
+        env=_test_env(
+            tmp_path,
+            STORK_RL_VOTES_PER_HOUR="2",
+            STORK_RL_GENERATOR_PER_HOUR="1",
+        ),
+        clock=FakeClock(),
+        smtp=FakeSmtpTransport(),
+    )
+    try:
+        with TestClient(app) as client:
+            board = client.get("/api/resolve", params={"invite": "test-invite-token"}).json()
+            client.post("/api/session", json={"board_id": board["id"], "display_name": "Lim"})
+            name = client.post("/api/names", json={"kind": "c1", "spelling": "RateLim"}).json()
+            assert client.post(f"/api/names/{name['id']}/vote", json={"value": 1}).status_code == 200
+            assert client.post(f"/api/names/{name['id']}/vote", json={"value": 0}).status_code == 200
+            blocked = client.post(f"/api/names/{name['id']}/vote", json={"value": 1})
+            assert blocked.status_code == 429
+            spin1 = client.post("/api/generator/spin", json={"mode": "draw", "regions": ["en"]})
+            assert spin1.status_code in (200, 400)  # 400 if corpus empty in test env
+            spin2 = client.post("/api/generator/spin", json={"mode": "draw", "regions": ["en"]})
+            assert spin2.status_code == 429
+    finally:
+        app.state.store.close()
